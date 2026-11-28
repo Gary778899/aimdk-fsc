@@ -1,7 +1,7 @@
 # X2 Ultra 遥操第一阶段：上肢适配与验证
 
 更新日期：2026-10-30。适用 X2 Ultra、SDK 1.1、机器人 Humble 容器与官方 URDF v1.3.0。
-本文定义第一阶段的实现契约、验证顺序和完成条件；总路线见[遥操开发规划](dev_teleop.md)，当前命令与参数见[功能包说明](../overlay/src/functions/README.md)。开发、同步和验证分工遵循 [AGENTS.md](../AGENTS.md)。
+本文定义第一阶段的实现契约、验证顺序和完成条件；总路线见[遥操开发规划](dev_teleop.md)，当前命令与参数见[功能包说明](../../overlay/src/functions/README.md)。开发、同步和验证分工遵循 [AGENTS.md](../../AGENTS.md)。
 
 ## 目标与当前状态
 
@@ -9,7 +9,7 @@
 
 依据用户回传日志，来源适配、实际反馈FK/IK、18条离线连续IK回放、统一入口单次双臂TCP与夹爪执行已有可复核证据。
 最新零增量测试确认首帧目标与当前反馈一致仍有双臂启动下沉；补偿改善部分终点误差，根因及持续接管行为待核实。
-完整事实、假设与覆盖边界见[调查记录](archive/upper_body_startup_hold_investigation_20261030.md)。
+完整事实、假设与覆盖边界见[调查记录](upper_body_startup_hold_investigation_20261030.md)。
 
 当前允许进入PICO输入与逐帧IK开发，不将第一阶段全部项目标记为通过。
 下一阶段采用参考omnipicker名义TCP，具体进入结论、接口及验证顺序见[PICO接入评估](dev_teleop_part2.md)。
@@ -19,7 +19,7 @@
 
 ### 来源、模型与包归属
 
-参考项目为 `/home/gary/projects/Agibot-X2-IK-upper-body-control`，提交 `444598038cf0e5b27e32e3e5295ab24503ecd43f`，版本 `x2ik 2.1.0`。算法来自 wheel 的 `x2ik/`，对应模型与 runtime 逐字节一致。来源、哈希及差异依据见[模型比对记录](archive/x2_urdf_v1_3_comparison.md)。
+参考项目为 `/home/gary/projects/Agibot-X2-IK-upper-body-control`，提交 `444598038cf0e5b27e32e3e5295ab24503ecd43f`，版本 `x2ik 2.1.0`。算法来自 wheel 的 `x2ik/`，对应模型与 runtime 逐字节一致。来源、哈希及差异依据见[模型比对记录](x2_urdf_v1_3_comparison.md)。
 
 实现位于 `overlay/src/functions/aimdk_functions/`，数学模块保持无 ROS 导入，模型作为包资源安装。职责划分如下：
 
@@ -71,7 +71,7 @@
 
 ### 4. 单臂运动
 
-当前入口为 `upper_body_control joint/tcp/gripper`，支持单侧或双侧。TCP默认直线，端点模式通过 `--path endpoint` 显式选择；两种路径及参数统一见[功能包说明](../overlay/src/functions/README.md)。旧入口已移除，历史命令见[归档](archive/upper_body_commands_before_unification_20261030.md)。
+当前入口为 `upper_body_control joint/tcp/gripper`，支持单侧或双侧。TCP默认直线，端点模式通过 `--path endpoint` 显式选择；两种路径及参数统一见[功能包说明](../../overlay/src/functions/README.md)。旧入口已移除，历史命令见[归档](upper_body_commands_before_unification_20261030.md)。
 
 统一调度已实现同一次采样、双侧独立预规划、共同时间轴和完整消息发布，已有双臂小幅平移执行日志；逐帧在线IK、完整位姿和持续接管仍待验证。
 
@@ -100,14 +100,14 @@
 ### 6. TCP 核对
 
 既有测试使用腕原点 `none`。按当前阶段决策，PICO接入使用参考项目omnipicker名义中心，
-包内名称为 `gripper`；左右完整工具变换、来源和日志要求统一见[PICO接入评估](dev_teleop_part2.md#tcp决策)。
+包内名称为 `gripper`；左右完整工具变换、来源和日志要求统一见[PICO接入评估](dev_teleop_part2.md#tcp与求解)。
 
 名义配置用于接入开发，实体工具安装、方向及任务精度后续独立测量。此前腕原点日志保留原TCP解释。
 
 ## 记录与阶段交付
 
 前五步交互验证入口为`ros2 run aimdk_functions upper_body_acceptance`，用法与结果格式见
-[交互式验收记录](../overlay/src/functions/README.md#交互式验收记录)。已有两份用户回传会话报告，覆盖与人工观察尚不完整。
+[交互式验收记录](../../overlay/src/functions/README.md#交互式验收记录)。已有两份用户回传会话报告，覆盖与人工观察尚不完整。
 逐项保存自动证据和人工判断；当前统一入口缺少纯旋转及完整位姿目标，步骤4保留未完成。
 
 每次验证保存代码／模型版本、环境、SDK／固件（未知项明确标记）、有效限位、TCP、负载、配置及结果。事件覆盖原始反馈与时间、请求位姿、候选、SEW／分支、残差、偏置、发送值、周期耗时、模式及退出原因。

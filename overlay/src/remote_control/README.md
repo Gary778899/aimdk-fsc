@@ -148,4 +148,4 @@ python3 -m unittest discover -s src/remote_control/test
 ```
 
 覆盖坐标反射、Grip重接管、拒绝回滚、跟踪／连接失效、源时间回退、夹爪保持及帧读回。
-实际输入字段、轴向、PICO新帧率和容器内周期验证见[实施计划](../../../docs/dev_teleop_part2.md)。
+输入字段和轴向见 [XR SDK 接入接口](SDK_INTERFACE.md#输入配置)和[映射配置](#映射配置)。实测帧率见[开发总计划](../../../docs/dev_plan.md#数据采集与示教闭环)，输入和容器周期复验见[测试待办](../../../docs/to-do-list.md#当前版本测试待办)。

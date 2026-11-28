@@ -1,6 +1,6 @@
 # 官方原始话题采集器：需求与结构设计
 
-状态：历史扩展设计，2026-10-30 整理；2026-11-12 新录制已改为选择性压缩 MCAP，当前契约见[采集包说明](../overlay/src/data_collection/README.md)。本文保留早期规划依据，其中默认范围、门槛和 JSONL 集成方式不作为当前要求。适用 SDK `aimdk v1.1.0-gfaf4c94`，执行环境为机器人 Ubuntu 22.04／ROS 2 Humble 容器。
+状态：历史扩展设计，2026-10-30 整理；2026-11-12 新录制已改为选择性压缩 MCAP，当前契约见[采集包说明](../../overlay/src/data_collection/README.md)。本文保留早期规划依据，其中默认范围、门槛和 JSONL 集成方式不作为当前要求。适用 SDK `aimdk v1.1.0-gfaf4c94`，执行环境为机器人 Ubuntu 22.04／ROS 2 Humble 容器。
 
 ## 1. 目标与现有实现
 
@@ -8,7 +8,7 @@
 
 本设计面向后续研究与开发任务，定义可配置话题录制、START／STOP／STATUS、质量统计和离线读回检查。采用显式类型注册，下表六种消息类型及同类型多话题配置按后续阶段任务需求分批实现；按原消息类型保存完整字段、数组顺序和异常值。
 
-实现位于 `overlay/src/data_collection/`，沿用 C++、rosbag2／MCAP 和 ZeroMQ。当前包已采用 MCAP 统一录制，见[采集包说明](../overlay/src/data_collection/README.md)。本设计与该功能的集成方式列于第 8 节。
+实现位于 `overlay/src/data_collection/`，沿用 C++、rosbag2／MCAP 和 ZeroMQ。当前包已采用 MCAP 统一录制，见[采集包说明](../../overlay/src/data_collection/README.md)。本设计与该功能的集成方式列于第 8 节。
 
 ## 2. 话题与默认配置
 
@@ -37,7 +37,7 @@ profile 存放于采集包 `config/`，包含以下配置：
 | 逐话题 | 稳定标识、完整话题名与类型、启用／必需标记、QoS reliability／durability／history depth、可选缺流超时、预期频率参考 |
 | 全局 | 数据根目录、实验标识与说明、来源版本、队列条目与字节上限、必需状态流首次等待窗口、ZMQ 地址与端口 |
 
-启动时校验重复条目、支持类型、目录与容量，配置冻结至节点退出；修改 profile 后重启节点。数据根目录由用户指定，持久化与同步保护沿用[采集包说明](../overlay/src/data_collection/README.md#启动与录制)。
+启动时校验重复条目、支持类型、目录与容量，配置冻结至节点退出；修改 profile 后重启节点。数据根目录由用户指定，持久化与同步保护沿用[采集包说明](../../overlay/src/data_collection/README.md#统一启动与来源选择)。
 
 订阅默认使用 `BEST_EFFORT + VOLATILE`，按话题允许覆盖。使用 `TRANSIENT_LOCAL` 时保留历史样本及其源时间。首版默认 `use_sim_time=false`。
 
@@ -124,7 +124,7 @@ MCAP 中的命令记录表示采集器已接收该命令。原始字段的物理
 
 ## 9. 接口依据
 
-- 候选名称：[topics_and_services](../underlay/topics_and_services)。其中包含服务与通配项，按第 2 节配置具体话题。
-- 消息定义：[JointStateArray](../underlay/src/aimdk_msgs/interface/robot/hal/msg/JointStateArray.msg)、[HandStateArray](../underlay/src/aimdk_msgs/interface/robot/hal/msg/HandStateArray.msg)、[McCommonState](../underlay/src/aimdk_msgs/interface/robot/mc/data/msg/McCommonState.msg)、[UpperBodyCommandArray](../underlay/src/aimdk_msgs/interface/robot/mc/openapi/msg/UpperBodyCommandArray.msg)、[HandCommandArray](../underlay/src/aimdk_msgs/interface/robot/hal/msg/HandCommandArray.msg)、[MessageHeader](../underlay/src/aimdk_msgs/interface/robot/common/msg/MessageHeader.msg)。
-- 官方示例：[关节](../underlay/src/py_examples/py_examples/motocontrol.py)、[上肢命令](../underlay/src/py_examples/py_examples/upper_body_control.py)、[手部反馈](../underlay/src/py_examples/py_examples/omnihand_touch.py)、[手部命令](../underlay/src/py_examples/py_examples/hand_control.py)、[IMU](../underlay/src/py_examples/py_examples/echo_imu_data.py)。
+- 候选名称：[topics_and_services](../../underlay/topics_and_services)。其中包含服务与通配项，按第 2 节配置具体话题。
+- 消息定义：[JointStateArray](../../underlay/src/aimdk_msgs/interface/robot/hal/msg/JointStateArray.msg)、[HandStateArray](../../underlay/src/aimdk_msgs/interface/robot/hal/msg/HandStateArray.msg)、[McCommonState](../../underlay/src/aimdk_msgs/interface/robot/mc/data/msg/McCommonState.msg)、[UpperBodyCommandArray](../../underlay/src/aimdk_msgs/interface/robot/mc/openapi/msg/UpperBodyCommandArray.msg)、[HandCommandArray](../../underlay/src/aimdk_msgs/interface/robot/hal/msg/HandCommandArray.msg)、[MessageHeader](../../underlay/src/aimdk_msgs/interface/robot/common/msg/MessageHeader.msg)。
+- 官方示例：[关节](../../underlay/src/py_examples/py_examples/motocontrol.py)、[上肢命令](../../underlay/src/py_examples/py_examples/upper_body_control.py)、[手部反馈](../../underlay/src/py_examples/py_examples/omnihand_touch.py)、[手部命令](../../underlay/src/py_examples/py_examples/hand_control.py)、[IMU](../../underlay/src/py_examples/py_examples/echo_imu_data.py)。
 - SDK 本地接口文档：`underlay/docs/cn/_build/html/zh-cn/dev/Interface/control_mod/` 下的 `joint_control.html`、`mc_status.html`、`upper_body_control.html`、`endeffector.html`。

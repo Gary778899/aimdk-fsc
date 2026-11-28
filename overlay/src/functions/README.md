@@ -508,7 +508,7 @@ probe保存metadata、图快照、原始events、summary与report；其退出码
 
 ### 交互式验收记录
 
-`upper_body_acceptance`用于收集[遥操第一阶段](../../../docs/dev_teleop_part1.md)前五步的证据。
+`upper_body_acceptance` 用于收集[上肢控制与遥操复验](../../../docs/to-do-list.md#上肢控制与遥操复验)的证据。
 新增入口后须在机器人Humble容器内重新构建一次：
 
 ```bash
@@ -831,7 +831,7 @@ PYTHONPATH=overlay/src/functions python3 -m aimdk_functions.upper_body_teleop_an
 示例中确定上界后，在上述命令添加`--delay-max 实测上界秒数`；该估计包含传输、采样与机器人响应。
 历史日志仍可计算误差分解；缺少明确发布时刻或反馈关联时，延迟结果为`unavailable`。
 输出目录必须新建，避免覆盖已有实验结果。全部指标按名义模型解释，实体精度及世界系误差需要独立测量。
-完整操作与判别见[误差实验方案](../../../docs/teleop_tracking_error_experiments.md)。
+比较口径和已有结果见[总计划的跟随误差实验](../../../docs/dev_plan.md#跟随误差实验)，实验顺序和操作条件见[跟随误差补测](../../../docs/to-do-list.md#跟随误差补测)。
 
 ### 映射检查与原节奏回放
 

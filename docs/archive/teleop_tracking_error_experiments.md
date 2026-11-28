@@ -3,7 +3,7 @@
 更新日期：2026-11-05。适用X2 Ultra、SDK 1.1、ROS 2 Humble、URDF v1.3.0、PICO 4 Ultra。
 状态：实验尚未执行。已在`d4976f1`基础上补充反馈关联、发布调用时间、独立身体记录与离线分析入口，待机器人容器验证。
 用户确认当前没有外部位姿测量设备，首轮使用现有日志与静态保持实验；先完成[重构后回归](dev_teleop_part2.md#后续验证顺序)。
-命令及异常处理沿用[功能包说明](../overlay/src/functions/README.md#遥操持续执行)，部署和日志下载沿用根目录流程。
+命令及异常处理沿用[功能包说明](../../overlay/src/functions/README.md#遥操持续执行)，部署和日志下载沿用根目录流程。
 
 ## 1. 目标与当前证据
 
@@ -11,10 +11,10 @@
 首轮回答三个问题：模型内IK是否产生偏差、关节误差是否主要来自滞后、补偿是否改善理想目标的跟随。
 实体运动学与世界坐标系误差暂保留为待测项。
 
-已核对的[最近完整执行日志](../log/teleop_no_comp_20261103_205907/upper_body_1793711187927434632_50724dcb.jsonl)
+已核对的[最近完整执行日志](../../log/teleop_no_comp_20261103_205907/upper_body_1793711187927434632_50724dcb.jsonl)
 实际开启补偿，1396条发布、560条IK接受记录，正常结束。
 关节反馈相对补偿后发送目标的最大绝对误差为9.78°；右臂IK模型内位置残差最大约2.60×10⁻⁸m。
-[已有TCP分析](../exports/teleop_tcp_tracking_20261103_2119/report.md)中，反馈FK相对理想目标的全程位置RMSE为14.67mm，
+[已有TCP分析](../../exports/teleop_tcp_tracking_20261103_2119/report.md)中，反馈FK相对理想目标的全程位置RMSE为14.67mm，
 接管5秒后RMSE为10.71mm、最大18.66mm；相对发送目标的全程RMSE为43.29mm。
 该分析含静态偏差、补偿渐入及动态滞后，没有分离各项成因。
 
@@ -136,8 +136,8 @@ JSONL的`monotonic_s`晚于publish，三者不能互换，也不代表机器人�
 
 当前遥操使用`b=blend×clip(τg/40, ±12°)`，每侧首次Grip后默认5秒渐入，重按不重置。
 估计重力来自骨盆IMU及腰反馈；遥操入口附加载荷固定为0，模型仅计算七个臂连杆，安装夹爪／工具的质量不自动计入。
-实现见[PositionCompensation](../overlay/src/functions/aimdk_functions/upper_body_compensation.py)及
-[遥操初始化](../overlay/src/functions/aimdk_functions/upper_body_teleop_observe.py)。
+实现见[PositionCompensation](../../overlay/src/functions/aimdk_functions/upper_body_compensation.py)及
+[遥操初始化](../../overlay/src/functions/aimdk_functions/upper_body_teleop_observe.py)。
 
 **操作**
 
@@ -351,7 +351,7 @@ python3 -m aimdk_functions.upper_body_teleop_analyze "$TRACKING_LOG" \
 不能直接代替本实验的持续遥操保持记录。既有保护与模式行为保持原契约。
 
 每轮`upper_body_*.jsonl`与`xr.jsonl`保留在对应log目录；分析输出包含`summary.json`、`report.md`、
-分侧CSV和启用绘图时的PNG。字段定义见[实验日志与分析说明](../overlay/src/functions/README.md#跟随误差实验日志与离线分析)。
+分侧CSV和启用绘图时的PNG。字段定义见[实验日志与分析说明](../../overlay/src/functions/README.md#跟随误差实验日志与离线分析)。
 
 分析结果放入`exports/`，每份报告包含源日志摘要、模型／工具摘要、开关及窗口、原始和延迟对齐后指标、
 分轴曲线、配对姿态差、支持的解释与仍不能区分的因素。

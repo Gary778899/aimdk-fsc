@@ -2,8 +2,8 @@
 
 更新日期：2026-11-05。适用PICO 4 Ultra、X2 Ultra、SDK 1.1、ROS 2 Humble、官方模型v1.3.0。
 状态：PICO接入、双臂逐帧IK和持续调度会话已实现，上肢代码已完成精简重构；下一步先复验当前版本，再设计实验定位TCP跟随误差。
-项目部署流程见[根目录说明](../README.md)，既有接口见[功能包说明](../overlay/src/functions/README.md)，
-前期依据见[项目调查](archive/x2_teleoperation_project_survey.md)及[启动保持调查](archive/upper_body_startup_hold_investigation_20261030.md)。
+项目部署流程见[根目录说明](../../README.md)，既有接口见[功能包说明](../../overlay/src/functions/README.md)，
+前期依据见[项目调查](x2_teleoperation_project_survey.md)及[启动保持调查](upper_body_startup_hold_investigation_20261030.md)。
 
 ## 已实现内容
 
@@ -17,7 +17,7 @@
 | 补偿与诊断 | 每侧首次接管后逐步引入位置偏置补偿；10°关节变化及5°跟踪误差仅观测；映射显示、原节奏回放、失败状态与时间统计 | `de5aa76` |
 | 精简与重构 | 清理已完成实验、整合包内校验，复用上肢规划初始化并减少重复校验 | `cb3a1e3`、`46d9867` |
 
-当前命令、参数与状态契约以[功能包说明](../overlay/src/functions/README.md)和[输入包说明](../overlay/src/remote_control/README.md)为准。
+当前命令、参数与状态契约以[功能包说明](../../overlay/src/functions/README.md)和[输入包说明](../../overlay/src/remote_control/README.md)为准。
 
 ## 已验证进展与已观察问题
 
@@ -28,8 +28,8 @@
 ### 最近跟随误差的已知依据
 
 2026-11-05按用户反馈复核最近执行日志：
-[完整执行会话](../log/teleop_no_comp_20261103_205907/upper_body_1793711187927434632_50724dcb.jsonl)，
-及已有[右臂TCP分析](../exports/teleop_tcp_tracking_20261103_2119/report.md)和[统计结果](../exports/teleop_tcp_tracking_20261103_2119/metrics.json)。
+[完整执行会话](../../log/teleop_no_comp_20261103_205907/upper_body_1793711187927434632_50724dcb.jsonl)，
+及已有[右臂TCP分析](../../exports/teleop_tcp_tracking_20261103_2119/report.md)和[统计结果](../../exports/teleop_tcp_tracking_20261103_2119/metrics.json)。
 该会话1396条发布、560条IK接受记录，正常结束；metadata记录`execute=true`、`compensation_enabled=true`。
 目录名及负载描述中虽含“关闭补偿”，分析以metadata和实际补偿记录为准。
 
@@ -58,8 +58,8 @@
 | 接收节奏 | 最新会话4286帧、47.68秒输入段，约89.88Hz；接收间隔P50/P95/P99为11.01/18.93/27.38ms，最大74.66ms；消费期间最大积压1条 |
 | 日志质量 | 两次会话均无回调接收序号缺口，源时间无缺失、重复或回退；Ctrl-C后有`exit: interrupted`记录 |
 
-依据：[首次恢复会话](../log/xr_watch_20261102T124809_360905Z_795c688e.jsonl)、
-[Reconnect会话](../log/xr_watch_20261102T125615_529097Z_9eb5a8e8.jsonl)。
+依据：[首次恢复会话](../../log/xr_watch_20261102T124809_360905Z_795c688e.jsonl)、
+[Reconnect会话](../../log/xr_watch_20261102T125615_529097Z_9eb5a8e8.jsonl)。
 帧率按首末完整帧的接收单调时间计算；上述结果仅覆盖输入接收，不代表IK或运动发布频率。
 
 ## 部署与依赖
@@ -79,7 +79,7 @@
 
 当前使用Python 3.10.12。服务入口为`/opt/apps/roboticsservice/runService.sh`，
 头显连接机器人局域网地址；SDK连接本机`127.0.0.1:60061`。
-常驻命令、配置与日志路径见[输入测试说明](../overlay/src/remote_control/README.md#常驻输入测试)。
+常驻命令、配置与日志路径见[输入测试说明](../../overlay/src/remote_control/README.md#常驻输入测试)。
 
 ## 数据流与关键接口
 
@@ -120,7 +120,7 @@ FK、IK、参考建立与日志统一使用该配置；启动记录工具名、�
 
 每个提交控制器的新目标帧执行以下步骤：
 
-1. 首次Grip、同会话重按及中断恢复的参考建立按[功能包说明](../overlay/src/functions/README.md#现场只读ik与统计)执行；分别保存两侧上一已接受理想关节、SEW及解析分支。
+1. 首次Grip、同会话重按及中断恢复的参考建立按[功能包说明](../../overlay/src/functions/README.md#现场只读ik与统计)执行；分别保存两侧上一已接受理想关节、SEW及解析分支。
 2. 对使能侧按目标位姿跟踪求解；未使能侧保持最后已接受目标，首次使用采样目标。仅映射平移时保留接管时TCP姿态。
 3. 保留有限性及模型关节限位检查，记录相邻帧和累计变化，超过早期10°范围只标记；禁用可达域投影、全局兜底及放宽姿态约束。
 4. 两侧候选均通过后统一提交关节、SEW和分支；任一侧失败，两侧均不推进，执行异常沿用停止发布并记录原因的契约。
@@ -129,7 +129,7 @@ FK、IK、参考建立与日志统一使用该配置；启动记录工具名、�
 ## 持续会话与调度
 
 入口默认只读，显式--execute开启原生上肢持续发布及默认补偿；执行约定及命令见
-[遥操持续执行](../overlay/src/functions/README.md#遥操持续执行)。
+[遥操持续执行](../../overlay/src/functions/README.md#遥操持续执行)。
 Grip按下建立手柄与机器人TCP参考，按相对位移和姿态增量映射目标；松开保留最后目标，重按重新建立参考。
 持续会话复用进程与发布器。断链、跟踪丢失或重定位时记录异常并停止发布，恢复时重新建立参考。
 现场记录停发后的实体保持与超时行为。
@@ -146,12 +146,12 @@ Grip按下建立手柄与机器人TCP参考，按相对位移和姿态增量映�
 ## 后续验证顺序
 
 代码在本地修改和静态检查，构建、运行与测试由用户同步后在机器人开发容器执行。
-现有只读入口及配置见[remote_control](../overlay/src/remote_control/README.md)与
-[功能包遥操入口](../overlay/src/functions/README.md#pico双臂只读回放)。
+现有只读入口及配置见[remote_control](../../overlay/src/remote_control/README.md)与
+[功能包遥操入口](../../overlay/src/functions/README.md#pico双臂只读回放)。
 先完成重构后回归，再设计并开展跟随误差分层实验；调度优化以当前版本的测量基线为依据，方案见
 [IK调度优化](teleop_ik_optimization.md)。两包状态契约用例的机器人容器执行结果仍需记录。
 映射显示、首个失败定位、原节奏回放的命令、测量语义及验收操作见
-[映射检查与原节奏回放](../overlay/src/functions/README.md#映射检查与原节奏回放)。
+[映射检查与原节奏回放](../../overlay/src/functions/README.md#映射检查与原节奏回放)。
 
 | 步骤 | 操作 | 预期结果 |
 | --- | --- | --- |
@@ -162,7 +162,7 @@ Grip按下建立手柄与机器人TCP参考，按相对位移和姿态增量映�
 | 5 轨迹读回与机器人播放 | 在已有双手柄录制基础上核对双臂、夹爪、时间及目标字段，再验证机器人播放 | 记录整段完成情况、偏差与失败原因；腕部图像及力矩字段是否齐备分别核查 |
 
 周期测量分别报告输入、双侧IK及发布侧的P50/P95/P99/最大值、超期次数与积压趋势。
-测量字段及方法见[频率与周期验证](archive/pico_rate_and_online_cycle_20261030.md)。
+测量字段及方法见[频率与周期验证](pico_rate_and_online_cycle_20261030.md)。
 
 ### 跟随误差定位的实验任务
 
