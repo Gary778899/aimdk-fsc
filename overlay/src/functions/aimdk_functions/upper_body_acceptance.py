@@ -20,25 +20,29 @@ def ask(message, default=''):
 
 
 def read_events(directory):
-    """读取一个用例目录中的控制器JSONL；格式损坏直接报错，不把缺失记录视为通过。"""
-    return [json.loads(line) for path in sorted(directory.glob('*.jsonl'))
-            for line in path.read_text(encoding='utf-8').splitlines() if line.strip()]
+    """按文件名和行顺序逐条生成用例目录中的非空JSONL事件；格式损坏时抛出解析错误。"""
+    for path in sorted(directory.glob('*.jsonl')):
+        with path.open(encoding='utf-8') as stream:
+            for line in stream:
+                if line.strip():
+                    yield json.loads(line.removesuffix('\n'))
 
 
 def summarize(events):
-    """提取控制器完成证据、原始错误、周期分布和按名称对齐的接收时跟踪误差。
+    """一次遍历事件迭代器，返回完成证据、原始错误、周期分布和按名称对齐的跟踪误差。
 
     跟踪误差以反馈接收前最近一条已发送命令为参照，仅作离线观测，不代表硬件同步。
     """
     from .dual_arm_control_core import ARM_NAMES
     from .upper_body_acceptance_replay import distribution
 
-    result = dict(event_count=len(events), errors=[], feedback_errors=[], published_count=0)
+    result = dict(event_count=0, errors=[], feedback_errors=[], published_count=0)
     maxima = [0.] * 14
     last_command, gaps, calculations, error_samples = None, [], [], 0
     bias_values, sensor_skews = [], []
     unchanged_arm, unchanged_hand = True, True
     for row in events:
+        result['event_count'] += 1
         fields = row['fields']
         event = row['event']
         if event == 'error':
@@ -325,8 +329,12 @@ class AcceptanceSession:
             source = str(paths[0]) if paths else ask('步骤3：已有实际快照JSONL路径；空行跳过')
         if not source:
             return
-        snapshots = [row['fields'] for row in (json.loads(line) for line in Path(source).read_text().splitlines())
-                     if row['event'] == 'snapshot']
+        snapshots = []
+        with Path(source).open(encoding='utf-8') as stream:
+            for line in stream:
+                row = json.loads(line.removesuffix('\n'))
+                if row['event'] == 'snapshot':
+                    snapshots.append(row['fields'])
         if not snapshots:
             raise ValueError('日志中没有snapshot事件；请使用upper_body_kinematics_check日志')
         for index, snapshot in enumerate(snapshots):

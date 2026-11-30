@@ -33,11 +33,14 @@ def rotation_error(actual, desired):
 
 
 def load_log(path):
-    """逐行读取需要的事件，保留源行号；损坏记录报错，返回命令、目标、配置及反馈索引。"""
-    commands, accepted, mappings, feedback = [], {}, {}, {}
+    """逐行读取日志并计算原文件SHA-256；返回分析事件、源行号和各反馈流计数。"""
+    commands, accepted, mappings = [], {}, {}
     metadata, config, counts, exits = {}, None, dict(arm=0, pelvis_imu=0, waist=0), []
-    with Path(path).open(encoding='utf-8') as stream:
+    digest = hashlib.sha256()
+    # 保留原始换行，使UTF-8重新编码后的行与文件字节一致。
+    with Path(path).open(encoding='utf-8', newline='') as stream:
         for number, line in enumerate(stream, 1):
+            digest.update(line.encode('utf-8'))
             if not line.strip():
                 continue
             try:
@@ -55,17 +58,18 @@ def load_log(path):
                     mappings[fields['input_seq']] = fields['arms']
                 elif event == 'feedback':
                     name = fields['stream']
-                    counts[name] = counts.get(name, 0) + 1
                     if name == 'arm':
-                        feedback[fields['serial']] = fields
+                        # 保留原反馈索引对序号字段及其可哈希性的校验。
+                        hash(fields['serial'])
+                    counts[name] = counts.get(name, 0) + 1
                 elif event in ('error', 'exit'):
                     exits.append(dict(event=event, fields=fields))
             except (ValueError, TypeError, KeyError) as error:
                 raise ValueError(f'{path}:{number}: {error}') from error
     if not commands or config is None:
         raise ValueError('需要含online_ik_config及command_published的遥操执行日志')
-    return dict(commands=commands, accepted=accepted, mappings=mappings, feedback=feedback,
-                metadata=metadata, config=config, feedback_counts=counts, exits=exits)
+    return dict(commands=commands, accepted=accepted, mappings=mappings, metadata=metadata,
+                config=config, feedback_counts=counts, exits=exits, source_sha256=digest.hexdigest())
 
 
 def make_model(config, side):
@@ -308,7 +312,7 @@ def main(args=None):
         records = {side: make_records(data, side, options.start, options.end) for side in sides}
         if any(not rows for rows in records.values()):
             raise ValueError('所选窗口没有发布记录')
-        report = dict(source=str(source), source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+        report = dict(source=str(source), source_sha256=data['source_sha256'],
                       options=vars(options), frame='torso_link', model=data['config'],
                       metadata=data['metadata'], feedback_counts=data['feedback_counts'],
                       exits=data['exits'], sides={})

@@ -1,12 +1,15 @@
 """离线误差分解、样本去重与命令历史延迟拟合回归；由用户在容器执行。"""
 
+import hashlib
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
 import numpy as np
 
 from aimdk_functions.upper_body_teleop_analyze import (
-    fit_delay, make_records, statistics, summarize_records,
+    fit_delay, load_log, make_records, statistics, summarize_records,
 )
 
 
@@ -20,6 +23,38 @@ class LinearModel:
 
 class AnalysisTests(TestCase):
     """检查分析的数学关系与时间语义，避免用当前命令代替历史响应。"""
+
+    def test_load_log_hashes_original_bytes_and_counts_feedback(self):
+        """原字节摘要包含不同换行和空行，重复反馈保留计数，无末尾换行仍读出退出事件。"""
+        raw = (
+            '{"event":"metadata","fields":{"label":"历史日志"}}\r\n'
+            ' \r\n'
+            '{"event":"online_ik_config","fields":{}}\r'
+            '{"event":"feedback","fields":{"stream":"arm","serial":1}}\n'
+            '{"event":"feedback","fields":{"stream":"arm","serial":1}}\n'
+            '{"event":"command_published","monotonic_s":10,"fields":{}}\n'
+            '{"event":"exit","fields":{"reason":"completed"}}'
+        ).encode('utf-8')
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'historical.jsonl'
+            path.write_bytes(raw)
+            data = load_log(path)
+        self.assertEqual(data['source_sha256'], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(data['feedback_counts'], dict(arm=2, pelvis_imu=0, waist=0))
+        self.assertEqual(data['metadata'], dict(label='历史日志'))
+        self.assertEqual(data['commands'], [dict(fields={}, monotonic_s=10, line=6)])
+        self.assertEqual(data['exits'], [dict(event='exit', fields=dict(reason='completed'))])
+        self.assertNotIn('feedback', data)
+
+    def test_load_log_rejects_arm_feedback_without_serial_at_source_line(self):
+        """缺少arm反馈序号时报出源文件及事件行号。"""
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'historical.jsonl'
+            path.write_text('\n{"event":"feedback","fields":{"stream":"arm"}}\n',
+                            encoding='utf-8')
+            with self.assertRaises(ValueError) as raised:
+                load_log(path)
+        self.assertEqual(str(raised.exception), f"{path}:2: 'serial'")
 
     def test_decomposition_and_feedback_reuse(self):
         """补偿项与跟踪项可以互相抵消，同一样本重复发布只算一个独立反馈。"""
