@@ -34,6 +34,8 @@ class UpperBodyFeedbackPort:
         from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
 
         self.node, self.diagnostics = node, diagnostics
+        timing = getattr(diagnostics, 'timing', None)
+        self.conversion_timing = timing.feedback_conversion if timing is not None else None
         self.lock = threading.RLock()
         self.observation_serials = ({'pelvis_imu': 0, 'waist': 0}
                                     if record_body and not compensation else {})
@@ -82,25 +84,34 @@ class UpperBodyFeedbackPort:
 
     def _receive(self, name, msg):
         """在反馈锁内完成一次解码及原始记录，供ROS线程与IK快照读取共用。"""
-        from rosidl_runtime_py.convert import message_to_ordereddict
-
         now = time.monotonic()
         if name in self.observation_serials:
             self.observation_serials[name] += 1
             self.diagnostics.record(
                 'feedback', stream=name, received_monotonic_s=now,
                 ros_time_s=self.node.get_clock().now().nanoseconds / 1e9,
-                raw=message_to_ordereddict(msg), serial=self.observation_serials[name],
+                raw=self._raw_feedback(name, msg), serial=self.observation_serials[name],
                 observation_only=True, error=None)
             return
         stream = self.streams[name]
         stream.accept(msg, now)
         self.diagnostics.record('feedback', stream=name, received_monotonic_s=now,
                                 ros_time_s=self.node.get_clock().now().nanoseconds / 1e9,
-                                raw=message_to_ordereddict(msg), serial=stream.serial,
+                                raw=self._raw_feedback(name, msg), serial=stream.serial,
                                 error=str(stream.error) if stream.error else None)
         if stream.error:
             raise ControlFailure(f'{name}: {stream.error}')
+
+    def _raw_feedback(self, name, msg):
+        """将 msg 转为完整原始字段；启用遥操计时时记录 name 流的转换区间。"""
+        from rosidl_runtime_py.convert import message_to_ordereddict
+
+        if self.conversion_timing is None:
+            return message_to_ordereddict(msg)
+        began_ns = time.monotonic_ns()
+        raw = message_to_ordereddict(msg)
+        self.conversion_timing.add(began_ns, time.monotonic_ns(), stream=name)
+        return raw
 
     def checked(self):
         """返回各路新鲜且源时间推进的样本；任何锁存错误或时钟异常向上传播。"""

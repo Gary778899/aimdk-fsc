@@ -1,12 +1,15 @@
 """遥操持续发布的首帧、保持、输入超时及停发契约；由用户在机器人容器运行。"""
 
-from types import SimpleNamespace
+import json
 import math
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 from aimdk_functions.dual_arm_control_core import ControlFailure
 from aimdk_functions.upper_body_cartesian_core import CapturedTarget
+from aimdk_functions.upper_body_diagnostics import TeleopTiming, UpperBodyLog
 from aimdk_functions.upper_body_kinematics.parameters import EXECUTION_LIMITS_RAD
 from aimdk_functions.upper_body_online_core import OnlineTargetStore
 from aimdk_functions.upper_body_teleop_execution import UpperBodyTeleopExecutor, approach_joints
@@ -24,7 +27,7 @@ class OnlineExecutionTests(unittest.TestCase):
     def setUp(self):
         """使用限位中点的完整HAL目标，不加载ROS节点或硬件。"""
         self.options = SimpleNamespace(input_timeout=.5, compensation_duration=5., joint_speed_deg_s=30.)
-        self.log = Mock()
+        self.log = Mock(timing=None)
         with patch('aimdk_functions.upper_body_teleop_execution.UpperBodyExecutor.__init__',
                    return_value=None):
             self.port = UpperBodyTeleopExecutor(Mock(), Mock(), self.options, self.log)
@@ -106,6 +109,32 @@ class OnlineExecutionTests(unittest.TestCase):
         self.assertEqual(row['publish_begin_monotonic_ns'], 100_001_000_000)
         self.assertEqual(row['publish_begin_monotonic_s'], 100.001)
         self.assertEqual(row['publish_end_monotonic_s'], 100.003)
+
+    def test_timing_links_rejected_gap_to_distinct_lock_intervals(self):
+        """间隔超限尝试也进入汇总，关联本次等锁和上次发送检查后继续持锁的耗时。"""
+        timing = self.port.timing = TeleopTiming()
+        clock_ns = [99_999_000_000, 100_000_000_000, 100_001_000_000, 100_007_000_000,
+                    100_090_000_000, 100_093_000_000, 100_096_000_000]
+        with patch('aimdk_functions.upper_body_teleop_execution.time.monotonic_ns',
+                   side_effect=clock_ns), \
+                patch('aimdk_functions.upper_body_teleop_execution.time.monotonic',
+                      side_effect=[100., 100., 100.003, 100.094, 100.095]), \
+                patch('aimdk_functions.upper_body_teleop_execution.build_upper_body_command',
+                      side_effect=message):
+            self.port.begin_online(self.store, self.frame)
+            with self.assertRaisesRegex(ControlFailure, '命令发布间隔'):
+                self.port.publish()
+
+        summary = timing.summary()
+        self.assertEqual(summary['publish_lock_wait']['count'], 2)
+        self.assertEqual(summary['publish_lock_held']['count'], 2)
+        self.assertEqual(summary['publish_lock_held']['max_s'], .007)
+        gap = summary['publish_gap']['slowest'][0]
+        self.assertEqual(gap['sequence'], 1)
+        self.assertFalse(gap['published'])
+        self.assertEqual(gap['duration_ns'], 95_000_000)
+        self.assertEqual(gap['current_lock_wait_ns'], 3_000_000)
+        self.assertEqual(gap['previous_lock_after_send_ns'], 7_000_000)
 
     def test_feedback_failure_still_stops_publishing(self):
         """跟踪仅观测后，反馈故障仍阻止发送并锁存异常。"""
@@ -275,6 +304,37 @@ class OnlineExecutionTests(unittest.TestCase):
         self.assertGreater(left.apply.call_args.args[-1], .5)
         self.assertEqual(self.store.get().target, self.target)
         right.apply.assert_not_called()
+
+
+class TeleopTimingLogTests(unittest.TestCase):
+    """检查活动会话的诊断计时在退出前聚合入盘。"""
+
+    def test_close_writes_one_summary_with_bounded_slow_samples(self):
+        """关闭重入只保留一条汇总，编码、等待及写入各有独立时段。"""
+        clock_ns = [stamp + offset for stamp in range(0, 100_000, 10_000)
+                    for offset in (0, 7, 27, 57)]
+        with TemporaryDirectory() as directory:
+            with patch('aimdk_functions.upper_body_diagnostics.time.monotonic_ns',
+                       side_effect=clock_ns):
+                log = UpperBodyLog(directory, measure_timing=True)
+                for serial in range(9):
+                    log.record('feedback', serial=serial)
+                log.close('completed')
+                log.close('closed')
+            rows = [json.loads(line) for line in log.path.read_text(encoding='utf-8').splitlines()]
+
+        self.assertEqual([row['event'] for row in rows],
+                         ['metadata', *(['feedback'] * 9), 'timing_summary', 'exit'])
+        self.assertEqual(rows[-1]['fields']['reason'], 'completed')
+        summary = rows[-2]['fields']
+        for name, duration_ns in [('diagnostics_lock_wait', 7), ('diagnostics_encode', 20),
+                                  ('diagnostics_write', 30)]:
+            with self.subTest(name=name):
+                metric = summary[name]
+                self.assertEqual(metric['count'], 10)
+                self.assertEqual(len(metric['slowest']), 8)
+                self.assertEqual(metric['slowest'][0]['duration_ns'], duration_ns)
+                self.assertEqual(metric['p95_upper_s'], duration_ns / 1_000_000_000)
 
 
 if __name__ == '__main__':

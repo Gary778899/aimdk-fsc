@@ -144,7 +144,7 @@ def main(args=None):
         mapping_config = MappingConfig.load(options.mapping_config)
         source = SDKSource(options.sdk_library)
         diagnostics = UpperBodyLog(
-            log_directory(options.log_dir), command='upper_body_teleop_observe',
+            log_directory(options.log_dir), measure_timing=True, command='upper_body_teleop_observe',
             session_id=options.session_id, options=vars(options), code_sha256=code_manifest(),
             mapping_config=asdict(mapping_config), input_config=asdict(input_config),
             execute=options.execute, compensation_enabled=options.compensation,

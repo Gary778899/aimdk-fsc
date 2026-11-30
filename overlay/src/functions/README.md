@@ -698,7 +698,14 @@ ROS反馈及发布定时器运行在独立单线程执行器，接收线程独�
 反馈采样和执行JSONL写盘分别加锁。发布周期20ms、发布间隔上限80ms、
 启动漂移±3°复用既有原生执行器约定；遥操关节跟踪误差仅作观测，超过±5°继续发布。
 关节限位、反馈故障／时效、输入时限和发布间隔检查继续生效。
-线程隔离后的实际周期、GIL及同步日志开销由容器日志确认。
+实时遥操会话在控制日志的 `exit` 前写入 `timing_summary`。其中
+`feedback_conversion` 统计 ROS 原始消息转字典的耗时，`diagnostics_lock_wait`、
+`diagnostics_encode` 和 `diagnostics_write` 分别统计等待控制日志锁、编码、写入并 flush 的耗时。
+接管后的发布尝试另外统计 `publish_lock_wait`、`publish_lock_held` 和 `publish_gap`。
+最后一项从上次成功发送前的检查时刻算到本次间隔检查，超时中止的尝试可由 `published=false` 辨认。
+各项给出样本数，有样本时另给秒单位的均值、最大值和 P50/P95/P99 的直方图上界。
+排查长间隔时，将 `publish_gap.slowest` 的单调纳秒区间与各项最慢样本对齐，
+再按 `sequence` 核对发布日志。每项最多保留 8 个慢样本。
 
 `teleop_execution_begin.tracking_policy=observation_only`标明本轮跟踪策略，
 `tracking_observation_limit_rad`为既有5°的rad值，仅用于观测标记。

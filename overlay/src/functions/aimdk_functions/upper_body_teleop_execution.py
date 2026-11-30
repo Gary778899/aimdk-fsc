@@ -30,6 +30,7 @@ class UpperBodyTeleopExecutor(UpperBodyExecutor):
     def __init__(self, rclpy, node, options, diagnostics):
         """初始化发布状态和输入时间；ROS线程在模式查询及初始采样完成后启动。"""
         super().__init__(rclpy, node, options, diagnostics)
+        self.timing = getattr(diagnostics, 'timing', None)
         self.command_lock = threading.RLock()
         self.online_store = None
         self.background_error = None
@@ -38,6 +39,7 @@ class UpperBodyTeleopExecutor(UpperBodyExecutor):
         self.input_receiver = None
         self.compensation_started = {}
         self.last_ideal = self.last_ideal_time = self.held_target = None
+        self.last_lock_after_send_ns = None
         self.motion_paused = False
 
     def hold_current(self):
@@ -167,9 +169,14 @@ class UpperBodyTeleopExecutor(UpperBodyExecutor):
 
     def publish(self):
         """按50Hz发送完整目标；跟踪误差只观测，保留反馈、输入时限及80ms间隔检查。"""
+        timing = self.timing
+        waiting_ns = time.monotonic_ns() if timing is not None else None
         with self.command_lock:
+            acquired_ns = time.monotonic_ns() if timing is not None else None
             if self.online_store is None or self.stopped:
                 return
+            sequence = self.sequence
+            previous_publish, send_check_ns = self.last_publish, None
             try:
                 now = time.monotonic()
                 self.check_input_timeout(now)
@@ -190,7 +197,9 @@ class UpperBodyTeleopExecutor(UpperBodyExecutor):
                 msg = build_upper_body_command(self.node, target, self.sequence % (2 ** 32))
                 sent_at = time.monotonic()
                 self.check_input_timeout(sent_at)
-                gap = check_publish_gap(self.last_publish, sent_at)
+                if timing is not None:
+                    send_check_ns = round(sent_at * 1_000_000_000)
+                gap = check_publish_gap(previous_publish, sent_at)
                 publish_begin_ns = time.monotonic_ns()
                 self.publisher.publish(msg)
                 publish_end = time.monotonic()
@@ -232,6 +241,30 @@ class UpperBodyTeleopExecutor(UpperBodyExecutor):
                 self.background_error = error
                 self.stop()
                 raise
+            finally:
+                if timing is not None:
+                    self._record_publish_timing(waiting_ns, acquired_ns, time.monotonic_ns(),
+                                                sequence, previous_publish, send_check_ns)
+
+    def _record_publish_timing(self, waiting_ns, acquired_ns, finished_ns, sequence,
+                               previous_publish, send_check_ns):
+        """在命令锁内累计一次活动发布尝试及可计算的发布间隔。
+
+        三个锁时刻和 send_check_ns 使用单调纳秒，previous_publish 使用既有发布检查的秒值。
+        send_check_ns 为 None 表示尝试在发布间隔检查前中止。sequence 为本次尝试的发送序号。
+        """
+        published = self.sequence != sequence
+        sequence %= 2 ** 32
+        timing = self.timing
+        timing.publish_lock_wait.add(waiting_ns, acquired_ns, sequence=sequence, published=published)
+        timing.publish_lock_held.add(acquired_ns, finished_ns, sequence=sequence, published=published)
+        if send_check_ns is not None and previous_publish is not None:
+            timing.publish_gap.add(round(previous_publish * 1_000_000_000), send_check_ns,
+                                   sequence=sequence, published=published,
+                                   current_lock_wait_ns=acquired_ns - waiting_ns,
+                                   previous_lock_after_send_ns=self.last_lock_after_send_ns)
+        if published:
+            self.last_lock_after_send_ns = finished_ns - send_check_ns
 
     def stop(self):
         """在发布锁内撤销在线目标并取消定时器，后续缓存提交不会恢复发布。"""
