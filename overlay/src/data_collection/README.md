@@ -178,7 +178,7 @@ python3 scripts/record_trial.py verify "$SESSION"
 python3 scripts/record_trial.py label "$SESSION" --outcome success --reason '双臂示教完成，夹爪按计划开合'
 ```
 
-**下载。** 在终端 B 取得试次编号。在本地 VS Code 运行 **机器人：下载采集数据**，选择本次使用的机器人连接并填入该编号。任务检查清单中的 `capture.state` 为 `finished`，然后将整次试次下载到本地 `data/teleop/<试次编号>/`。
+**下载。** 在终端 B 取得试次编号。在本地 VS Code 运行 **机器人：文件管理**，选定机器人连接后选择 **下载 → 仅数据**，填入该编号。任务检查清单中的 `capture.state` 为 `finished`。核对预览并确认后，整次试次下载到本地 `data/teleop/<试次编号>/`。
 
 ```bash
 printf '%s\n' "${SESSION##*/}"

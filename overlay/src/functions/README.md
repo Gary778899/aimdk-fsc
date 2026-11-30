@@ -144,7 +144,7 @@ ros2 launch aimdk_functions wrist_cameras.launch.py
 
 单帧检查：另一个容器终端加载同样环境后，执行
 `ros2 run aimdk_functions wrist_camera_snapshot`，将左右各一张彩色 PNG 和 `manifest.json`
-保存到当前目录下 `data/images/YYYYMMDD_HHMMSS/`；通过“机器人：下载采集数据”任务下载。
+保存到当前目录下 `data/images/YYYYMMDD_HHMMSS/`。在 **机器人：文件管理 → 下载 → 仅数据** 中输入 `all` 下载。
 两路分别取首帧，清单保留各自源时间戳和接收时间；连续录制及与关节数据的时间对齐尚未实现。
 
 ## 上肢入口整理
@@ -231,7 +231,7 @@ ros2 run aimdk_functions upper_body_home run --duration 5 --execute
 ```
 
 配置默认是**当前工作目录**下的`data/home.json`；可用`--config /绝对路径/home.json`
-选择其他文件。机器人工作区`data/`受现有同步排除保护，使用“机器人：下载采集数据”任务下载备份。
+选择其他文件。机器人工作区 `data/` 受现有同步排除保护，可在 **机器人：文件管理 → 下载 → 仅数据** 中输入 `all` 下载备份。
 避免将机器人录制配置写入受`rsync --delete`管理的源码目录。
 日志沿用工作区`log/`，可用`--log-dir`指定。
 
@@ -269,8 +269,8 @@ JSON格式版本为`schema_version=1`，记录`robot_model=x2-ultra`、`urdf_ver
 
 轨迹保存在工作区根目录`data/trajectories/`，与`data/home.json`使用同一持久化约定。
 机器人路径为`/home/agi/aimdk-fsc/data/trajectories/`；`data/`受现有同步排除保护，
-本地导出的文件使用“机器人：推送轨迹”任务上传，源码同步不会上传。
-备份复用“机器人：下载采集数据”任务。
+本地导出的文件使用 **机器人：文件管理 → 推送 → 轨迹** 上传。
+备份时选择 **下载 → 仅数据** 并输入 `all`。
 原始遥操日志保留在`log/`，回放执行日志沿用工作区`log/YYYYMMDD_HHMMSS[_序号].jsonl`。
 
 `export`不导入ROS，从`upper_body_teleop_observe`日志提取`command_published.arm_rad`
@@ -473,7 +473,7 @@ ROS节点创建后立即建立反馈订阅，先于模式查询和运动学模�
 `arm_start_reference`记录起点来源、命令与实际位置差及各自源时间和源时间差；
 命令与反馈采用各自最新有效样本，未作硬件同步。`state`对照只订阅原有反馈流，
 需要同时观察HAL命令时使用实验包的`upper_body_command_watch`。
-未知SDK/固件版本标记unknown，真实版本由操作者核对。日志复用现有“机器人：下载日志”任务。
+未知SDK/固件版本标记unknown，真实版本由操作者核对。日志通过 **机器人：文件管理 → 下载 → 仅日志** 下载。
 
 ## 实现结构与独立观测工具
 
@@ -546,7 +546,7 @@ ros2 run aimdk_functions upper_body_acceptance --steps 3 --snapshot-log /实际�
 ```
 
 默认输出至工作区`log/upper_body_acceptance_<时间>_<随机标识>/`，可用`--log-dir`指定父目录。
-现有“机器人：下载日志”任务可下载整个会话。目录包含`report.md`、`report.json`、
+通过 **机器人：文件管理 → 下载 → 仅日志** 可下载整个会话。目录包含`report.md`、`report.json`、
 逐用例终端输出、控制器原始JSONL和离线逐帧JSONL。每项完成即保存，中断保留已有证据；
 可在新会话中用`--steps`补充验证，最终审阅同时引用各会话目录。
 
