@@ -10,7 +10,7 @@ import sys
 import time
 
 from .protocol import InputConfig
-from .recording import Recorder, XRLog, summarize
+from .recording import Recorder, XRLog, finish_sdk_recording, summarize
 from .sdk import SDKSource
 
 
@@ -95,40 +95,47 @@ def run_recording(options, observer=None):
         print(f'XR录制失败：{error}', file=sys.stderr)
     finally:
         try:
-            if source is not None:
-                try:
-                    source.close()
-                except Exception as error:
-                    reason, result = 'close_failed', 1
-                    if log is not None:
-                        log.record('error', error_type=type(error).__name__, message=str(error))
-                    print(f'XR关闭失败：{error}', file=sys.stderr)
-                if recorder is not None and source.is_closed:
-                    recorder.drain(source)
-                    if source.error is not None:
-                        reason, result = 'callback_failed', 1
-                        log.record('error', error_type='SDKCallbackError', message=source.error)
-            if raw_publisher is not None and raw_publisher.first_error is not None:
-                if result != 1:
-                    reason, result = 'xr_raw_publish_failed', 1
-                message = raw_publisher.first_error['message']
-                print(f'XR原始话题发布失败：{message}', file=sys.stderr)
-        finally:
             try:
-                if ros_initialized:
-                    try:
-                        if node is not None:
-                            node.destroy_node()
-                    finally:
-                        if rclpy.ok():
-                            rclpy.shutdown()
+                failures = finish_sdk_recording(source, recorder)
+                if failures:
+                    reason, result = failures[0][0], 1
+                    for failure, error_type, message in failures:
+                        if log is not None:
+                            log.record('error', error_type=error_type, message=message)
+                        if failure == 'close_failed':
+                            print(f'XR关闭失败：{message}', file=sys.stderr)
+                        elif failure == 'drain_failed':
+                            print(f'XR回调排空失败：{message}', file=sys.stderr)
+                if raw_publisher is not None and raw_publisher.first_error is not None:
+                    if result != 1:
+                        reason, result = 'xr_raw_publish_failed', 1
+                    message = raw_publisher.first_error['message']
+                    print(f'XR原始话题发布失败：{message}', file=sys.stderr)
             finally:
-                if log is not None:
-                    try:
-                        if raw_publisher is not None:
-                            raw_publisher.record_summary(log)
-                    finally:
-                        log.close(reason)
+                try:
+                    if ros_initialized:
+                        try:
+                            if node is not None:
+                                node.destroy_node()
+                        finally:
+                            if rclpy.ok():
+                                rclpy.shutdown()
+                finally:
+                    if log is not None and raw_publisher is not None:
+                        raw_publisher.record_summary(log)
+        except KeyboardInterrupt:
+            if result != 1:
+                reason, result = 'interrupted', 130
+        except Exception as error:
+            if result == 1:
+                raise
+            reason, result = 'shutdown_failed', 1
+            if log is not None:
+                log.record('error', error_type=type(error).__name__, message=str(error))
+            print(f'XR收尾失败：{error}', file=sys.stderr)
+        finally:
+            if log is not None:
+                log.close(reason)
     if log is not None:
         print(f'日志：{log.path}；完整输入帧：{recorder.frame_count if recorder else 0}')
     return result

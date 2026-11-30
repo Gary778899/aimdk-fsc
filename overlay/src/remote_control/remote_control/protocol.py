@@ -113,6 +113,16 @@ def parse_tracking(event, seq, config):
     value = outer['value']
     if isinstance(value, str):
         value = json.loads(value)
+    return parse_tracking_value(value, seq, config, received_monotonic_s=event.received_monotonic_s,
+                               device_id=event.device_id)
+
+
+def parse_tracking_value(value, seq, config, *, received_monotonic_s, device_id):
+    """按输入协议 config 将已解码的 Tracking.value 转为 XRFrame。
+
+    seq 为输入帧序号，received_monotonic_s 为回调接收时间（秒），device_id 为回调设备。
+    缺少 Controller 时返回 None，协议字段无效或不完整时抛出解析异常。
+    """
     if not isinstance(value, dict):
         raise ValueError('Tracking.value须为JSON对象或对象字符串')
     if 'Controller' not in value:
@@ -129,9 +139,9 @@ def parse_tracking(event, seq, config):
         if not isinstance(reference, str) or not reference:
             raise ValueError('参考空间标识须为非空字符串')
     return XRFrame(seq=seq, source_time_ns=source_time,
-                   received_monotonic_s=event.received_monotonic_s,
+                   received_monotonic_s=received_monotonic_s,
                    left=_controller(controllers['left'], config),
                    right=_controller(controllers['right'], config),
-                   connected=True, reference_space_id=reference, device_id=event.device_id,
+                   connected=True, reference_space_id=reference, device_id=device_id,
                    head=_pose(value['Head'], config) if 'Head' in value else None,
                    head_status=value['Head'].get('status') if 'Head' in value else None)

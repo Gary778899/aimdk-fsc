@@ -147,6 +147,44 @@ class SDKRecordingTests(unittest.TestCase):
             self.assertEqual(report['session_invalidations'][0]['reason'], 'server_disconnected')
             self.assertEqual(report['exit_reasons'][0]['reason'], 'completed')
 
+    def test_summary_preserves_adjacent_connection_sequences_and_distributions(self):
+        """相邻同连接统计旧记录缺号和新记录回退，分位数保留线性插值。"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'xr.jsonl'
+            log = XRLog(path)
+            callback_error = dict(sdk_connection_id='a', callback_seq=6, error='copy failed',
+                                  payload_base64='YQ==')
+            callbacks = [
+                dict(callback_seq=2),
+                dict(sdk_connection_id=None, callback_seq=5),
+                dict(sdk_connection_id='a', callback_seq=7),
+                callback_error,
+                dict(sdk_connection_id='b', callback_seq=1),
+                dict(sdk_connection_id='a', callback_seq=11),
+                dict(sdk_connection_id='a', callback_seq=13),
+                dict(callback_seq=2),
+            ]
+            original = parse_tracking(tracking_event(), 1, input_config())
+            for backlog, raw in enumerate(callbacks):
+                log.record('sdk_event', raw=raw, backlog=backlog)
+                if backlog < 3:
+                    frame = replace(original, seq=backlog + 1, received_monotonic_s=(1., 2., 5.)[backlog])
+                    log.record('xr_frame', frame=frame.to_dict())
+            log.close('completed')
+
+            report = summarize(path)
+            self.assertEqual(report['callback_count'], 8)
+            self.assertEqual(report['input_frame_count'], 3)
+            self.assertEqual(report['missing_callback_sequences'], 3)
+            self.assertEqual(report['nonadvancing_callback_sequence'], 1)
+            self.assertEqual(report['callback_errors'], [callback_error])
+            self.assertFalse(report['recording_complete'])
+            self.assertEqual(report['effective_input_hz'], .5)
+            for label, interval, pending in (('p50', 2., 3.5), ('p95', 2.9, 6.65),
+                                             ('p99', 2.98, 6.93), ('max', 3., 7.)):
+                self.assertAlmostEqual(report['receive_interval_s'][label], interval)
+                self.assertAlmostEqual(report['backlog'][label], pending)
+
     def test_source_regression_across_missing_value_is_reported(self):
         """源时间100、未知、99在读回时拒绝，统计保留缺失并报告回退。"""
         with tempfile.TemporaryDirectory() as directory:
@@ -185,3 +223,4 @@ class SDKRecordingTests(unittest.TestCase):
             self.assertEqual(report['reversed_source_time'], 0)
             self.assertEqual(report['repeated_source_time'], 1)
             self.assertEqual(report['missing_source_time'], 2)
+            self.assertTrue(report['recording_complete'])

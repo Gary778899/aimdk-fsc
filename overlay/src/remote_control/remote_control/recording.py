@@ -105,6 +105,30 @@ class Recorder:
             self.consume(event, source.backlog, drained=True)
 
 
+def finish_sdk_recording(source, recorder):
+    """关闭source、确认已关闭后由recorder排空，并收集锁存的回调错误。
+
+    source或recorder可为空。返回按关闭、排空、回调顺序排列的失败列表，
+    每项包含退出原因、异常类型和错误信息。首项用于决定退出原因。
+    """
+    failures = []
+    if source is None:
+        return failures
+    try:
+        source.close()
+    except Exception as error:
+        failures.append(('close_failed', type(error).__name__, str(error)))
+    if recorder is not None and source.is_closed:
+        try:
+            recorder.drain(source)
+        except Exception as error:
+            failures.append(('drain_failed', type(error).__name__, str(error)))
+    callback_error = source.error
+    if callback_error is not None:
+        failures.append(('callback_failed', 'SDKCallbackError', callback_error))
+    return failures
+
+
 def read_records(path):
     """按文件顺序返回严格schema的JSONL记录；报告包含行号的格式错误。"""
     with Path(path).expanduser().open(encoding='utf-8') as stream:
@@ -168,9 +192,15 @@ def distribution(values):
 
 
 def summarize(path):
-    """统计回调／输入帧数、接收间隔、源时间及积压；不推算跨设备传输延迟。"""
-    callbacks, frames, event_counts, backlog = [], [], {}, []
-    errors, invalidations, exits = [], [], []
+    """逐条读取path中的XR日志，返回回调、输入帧、时间、积压及异常统计。"""
+    event_counts = {}
+    intervals, backlog = [], []
+    errors, callback_errors, invalidations, exits = [], [], [], []
+    callback_count = input_frame_count = 0
+    repeated_source = reversed_source = missing_source = 0
+    input_sequence_errors = callback_sequence_errors = missing_callbacks = 0
+    previous_callback = previous_frame = None
+    first_received = last_known_source = None
     for record in read_records(path):
         event, fields = record['event'], record['fields']
         event_counts[event] = event_counts.get(event, 0) + 1
@@ -180,37 +210,51 @@ def summarize(path):
             invalidations.append(fields)
         elif event == 'exit':
             exits.append(fields)
-        if event == 'sdk_event':
-            callbacks.append(fields['raw'])
+        elif event == 'sdk_event':
+            callback = fields['raw']
+            callback_count += 1
             backlog.append(fields['backlog'])
+            if callback.get('error'):
+                callback_errors.append(callback)
+            if (previous_callback is not None and previous_callback.get('sdk_connection_id')
+                    == callback.get('sdk_connection_id')):
+                previous_seq, seq = previous_callback['callback_seq'], callback['callback_seq']
+                callback_sequence_errors += seq <= previous_seq
+                missing_callbacks += max(0, seq - previous_seq - 1)
+            previous_callback = callback
         elif event == 'xr_frame':
-            frames.append(XRFrame.from_dict(fields['frame']))
-    intervals = [b.received_monotonic_s - a.received_monotonic_s for a, b in zip(frames, frames[1:])]
-    duration = frames[-1].received_monotonic_s - frames[0].received_monotonic_s if len(frames) > 1 else 0.
-    # 跨过缺失值比较已知源时间，缺失计数仍以原始帧为准。
-    known_sources = [frame.source_time_ns for frame in frames if frame.source_time_ns is not None]
-    pairs = list(zip(known_sources, known_sources[1:]))
-    seq_pairs = [(a['callback_seq'], b['callback_seq']) for a, b in zip(callbacks, callbacks[1:])
-                 if a.get('sdk_connection_id') == b.get('sdk_connection_id')]
-    callback_errors = [event for event in callbacks if event.get('error')]
-    reversed_source = sum(b < a for a, b in pairs)
-    input_sequence_errors = sum(b.seq <= a.seq for a, b in zip(frames, frames[1:]))
-    callback_sequence_errors = sum(b <= a for a, b in seq_pairs)
-    missing_callbacks = sum(max(0, b - a - 1) for a, b in seq_pairs)
+            frame = XRFrame.from_dict(fields['frame'])
+            input_frame_count += 1
+            if previous_frame is None:
+                first_received = frame.received_monotonic_s
+            else:
+                intervals.append(frame.received_monotonic_s - previous_frame.received_monotonic_s)
+                input_sequence_errors += frame.seq <= previous_frame.seq
+            previous_frame = frame
+            source = frame.source_time_ns
+            if source is None:
+                missing_source += 1
+            else:
+                # 缺失值不覆盖前一个已知源时间。
+                if last_known_source is not None:
+                    repeated_source += source == last_known_source
+                    reversed_source += source < last_known_source
+                last_known_source = source
+    duration = previous_frame.received_monotonic_s - first_received if input_frame_count > 1 else 0.
     return dict(event_counts=event_counts, errors=errors, callback_errors=callback_errors,
                 session_invalidations=invalidations,
                 exit_reasons=exits,
-                recording_complete=bool(frames and exits and exits[-1].get('reason') == 'completed'
+                recording_complete=bool(input_frame_count and exits and exits[-1].get('reason') == 'completed'
                                         and not errors and not invalidations and not callback_errors
                                         and reversed_source == 0 and input_sequence_errors == 0
                                         and callback_sequence_errors == 0 and missing_callbacks == 0
                                         and all(value > 0 for value in intervals)),
-                callback_count=len(callbacks), input_frame_count=len(frames),
-                effective_input_hz=(len(frames) - 1) / duration if duration > 0 else None,
+                callback_count=callback_count, input_frame_count=input_frame_count,
+                effective_input_hz=(input_frame_count - 1) / duration if duration > 0 else None,
                 receive_interval_s=distribution(intervals), backlog=distribution(backlog),
-                repeated_source_time=sum(a == b for a, b in pairs),
+                repeated_source_time=repeated_source,
                 reversed_source_time=reversed_source,
-                missing_source_time=sum(frame.source_time_ns is None for frame in frames),
+                missing_source_time=missing_source,
                 nonadvancing_input_sequence=input_sequence_errors,
                 nonadvancing_callback_sequence=callback_sequence_errors,
                 missing_callback_sequences=missing_callbacks)

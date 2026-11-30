@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 from remote_control.cli import run_recording
 from remote_control.protocol import InputConfig, parse_tracking
-from remote_control.recording import read_records, summarize
+from remote_control.recording import XRLog, read_records, summarize
 from remote_control.sdk import DEVICE_STATE_JSON, SDKEvent
 from remote_control.watch import WatchStatus, watch_service
 
@@ -150,30 +150,121 @@ class WatchTests(unittest.TestCase):
         self.status.consume(replace(missing, kind='server_disconnected', device_id=''), None)
         self.assertIsNone(self.status.latest)
 
+
+class RecordingShutdownTests(unittest.TestCase):
+    """使用实际JSONL和模拟SDK验证关闭、排空和退出记录。"""
+
+    def setUp(self):
+        """创建临时输入配置和模拟SDK，并在测试结束时清理日志。"""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name)
+        library = directory / 'fake.so'
+        library.write_bytes(b'not loaded')
+        config_path = directory / 'input.json'
+        config_path.write_text(json.dumps(dict(
+            quaternion_order='xyzw', position_scale_m=1.0, reference_space_id='test-space',
+            validity_field=None, valid_values=[], reference_space_field=None)))
+        self.source = Mock(library_path=library, backlog=0, is_closed=False, error=None)
+        self.source.close.side_effect = self.close_sdk
+        self.options = Namespace(input_config=str(config_path), device_id='TestDevice',
+                                 sdk_library=str(library), output=str(directory / 'watch.jsonl'),
+                                 duration=None)
+
+    def close_sdk(self):
+        """模拟SDK确认关闭，允许退出阶段读取剩余回调。"""
+        self.source.is_closed = True
+
+    def record_one_frame(self):
+        """模拟限时录制窗口刚好消费一帧；返回录制退出码或传播日志异常。"""
+        self.options.duration = 1.
+        with patch('remote_control.cli.SDKSource', return_value=self.source), \
+                patch('remote_control.cli.time') as clock:
+            clock.monotonic.side_effect = [0., 0., 0., 1.]
+            return run_recording(self.options)
+
     def test_shared_recording_keeps_disconnect_and_drains_on_interrupt(self):
         """用模拟SDK验证断开重连日志、Ctrl-C收尾及退出排空，禁止跨失联认定完整。"""
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            library = directory / 'fake.so'
-            library.write_bytes(b'not loaded')
-            config_path = directory / 'input.json'
-            config_path.write_text(json.dumps(dict(
-                quaternion_order='xyzw', position_scale_m=1.0, reference_space_id='test-space',
-                validity_field=None, valid_values=[], reference_space_field=None)))
-            source = Mock(library_path=library, backlog=0, is_closed=True, error=None)
-            missing = SDKEvent(2, 2.0, 'device_missing', 1 << 5, 0, 'TestDevice', '')
-            source.read.side_effect = [self.event, missing, tracking_event(3, 3.0),
-                                       KeyboardInterrupt(), tracking_event(4, 4.0), None]
-            options = Namespace(input_config=str(config_path), device_id='TestDevice',
-                                sdk_library=str(library), output=str(directory / 'watch.jsonl'),
-                                duration=None)
-            with patch('remote_control.cli.SDKSource', return_value=source):
-                self.assertEqual(run_recording(options, observer=self.status), 130)
-            source.close.assert_called_once()
-            records = list(read_records(options.output))
-            self.assertEqual(sum(row['event'] == 'xr_frame' for row in records), 2)
-            self.assertEqual(sum(row['event'] == 'session_invalidated' for row in records), 1)
-            drained = [row for row in records if row['event'] == 'sdk_event'
-                       and row['fields']['drained']]
-            self.assertEqual(len(drained), 1)
-            self.assertFalse(summarize(options.output)['recording_complete'])
+        missing = SDKEvent(2, 2.0, 'device_missing', 1 << 5, 0, 'TestDevice', '')
+        self.source.read.side_effect = [tracking_event(), missing, tracking_event(3, 3.0),
+                                        KeyboardInterrupt(), tracking_event(4, 4.0), None]
+        status = WatchStatus('TestDevice', output=Mock(), clock=Mock(return_value=1.0))
+        with patch('remote_control.cli.SDKSource', return_value=self.source):
+            self.assertEqual(run_recording(self.options, observer=status), 130)
+        self.source.close.assert_called_once()
+        records = list(read_records(self.options.output))
+        self.assertEqual(sum(row['event'] == 'xr_frame' for row in records), 2)
+        self.assertEqual(sum(row['event'] == 'session_invalidated' for row in records), 1)
+        drained = [row for row in records if row['event'] == 'sdk_event'
+                   and row['fields']['drained']]
+        self.assertEqual(len(drained), 1)
+        self.assertEqual(records[-1]['fields']['reason'], 'interrupted')
+        self.assertFalse(summarize(self.options.output)['recording_complete'])
+
+    def test_drain_failure_records_failed_exit_and_latched_callback_error(self):
+        """排空失败返回1，记录排空和回调错误，以排空失败作为退出原因。"""
+        self.source.error = 'callback error'
+        self.source.read.side_effect = [tracking_event(), tracking_event(2, 2.0),
+                                        RuntimeError('drain error')]
+        self.assertEqual(self.record_one_frame(), 1)
+        records = list(read_records(self.options.output))
+        self.assertTrue(records[-4]['fields']['drained'])
+        self.assertEqual(records[-3]['fields'], dict(error_type='RuntimeError', message='drain error'))
+        self.assertEqual(records[-2]['fields'], dict(error_type='SDKCallbackError', message='callback error'))
+        self.assertEqual(records[-1]['fields']['reason'], 'drain_failed')
+
+    def test_close_failure_skips_drain_and_keeps_callback_error(self):
+        """SDK未确认关闭时不排空，保留关闭和已锁存的回调错误。"""
+        self.source.error = 'callback error'
+        self.source.close.side_effect = RuntimeError('close error')
+        self.source.read.side_effect = [tracking_event()]
+        self.assertEqual(self.record_one_frame(), 1)
+        self.source.read.assert_called_once()
+        records = list(read_records(self.options.output))
+        self.assertEqual(records[-3]['fields'], dict(error_type='RuntimeError', message='close error'))
+        self.assertEqual(records[-2]['fields'], dict(error_type='SDKCallbackError', message='callback error'))
+        self.assertEqual(records[-1]['fields']['reason'], 'close_failed')
+
+    def test_error_log_failure_still_marks_failed_exit(self):
+        """排空错误无法写入error事件时，仍对可写的exit事件记录失败原因。"""
+        self.source.read.side_effect = [tracking_event(), RuntimeError('drain error')]
+        record = XRLog.record
+
+        def record_with_error_failure(log, event, **fields):
+            """写入log的event和字段，模拟仅error事件引发OSError。"""
+            if event == 'error':
+                raise OSError('error record failed')
+            record(log, event, **fields)
+
+        with patch.object(XRLog, 'record', record_with_error_failure):
+            with self.assertRaisesRegex(OSError, 'error record failed'):
+                self.record_one_frame()
+        records = list(read_records(self.options.output))
+        self.assertEqual(records[-1]['fields']['reason'], 'drain_failed')
+
+    def test_interrupt_during_drain_marks_interrupted_exit(self):
+        """录制窗口结束后排空被Ctrl-C中断，仍返回130并记录中断。"""
+        self.source.read.side_effect = [tracking_event(), KeyboardInterrupt()]
+        self.assertEqual(self.record_one_frame(), 130)
+        records = list(read_records(self.options.output))
+        self.assertEqual(records[-1]['fields']['reason'], 'interrupted')
+
+    def test_raw_summary_failure_marks_failed_exit_after_ros_shutdown(self):
+        """发布摘要无法写入时，继续关闭日志并记录失败。"""
+        self.options.publish_xr_raw = True
+        self.source.read.side_effect = [tracking_event(), None]
+        ros = Mock(ok=Mock(return_value=True))
+        publisher = Mock(first_error=None)
+
+        def fail_summary(log):
+            """核对ROS已释放，再模拟向log写入发布摘要失败。"""
+            ros.shutdown.assert_called_once()
+            raise OSError('summary write failed')
+
+        publisher.record_summary.side_effect = fail_summary
+        with patch.dict('sys.modules', {'rclpy': ros, 'rclpy.signals': Mock()}), \
+                patch('remote_control.raw_publisher.XRRawPublisher', return_value=publisher):
+            self.assertEqual(self.record_one_frame(), 1)
+        records = list(read_records(self.options.output))
+        self.assertEqual(records[-2]['fields'], dict(error_type='OSError', message='summary write failed'))
+        self.assertEqual(records[-1]['fields']['reason'], 'shutdown_failed')

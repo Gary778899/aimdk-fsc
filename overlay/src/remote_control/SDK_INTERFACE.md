@@ -47,7 +47,12 @@ ros2 run remote_control xr_stats /home/agi/aimdk-fsc/log/xr_session.jsonl
 
 每条原始回调记录callback_seq、接收单调时间、类型、原始status、设备标识、Base64字节副本及队列积压。
 每个完整输入帧记录独立seq及关联callback_seq。队列按FIFO消费，其他设备只记录原始数据。
-正常终止后排空原始回调；SDK终止失败时保留回调引用并记录失败。
+SDK 确认关闭后，录制器按 FIFO 排空剩余原始回调。SDK 关闭失败时保留回调引用。
+关闭失败、排空失败或发现已锁存的回调错误时，命令返回 1，日志分别使用
+`close_failed`、`drain_failed`、`callback_failed` 作为 `exit` 事件的 `fields.reason`。
+多项同时出现时，按上述顺序取首项作为退出原因，各项错误分别写入 `error` 事件。
+排空期间按 Ctrl-C 且此前无失败时记录 `interrupted`，返回 130。
+发布摘要写入失败且此前无失败时记录 `shutdown_failed`，返回 1。
 源时间精度按安装版本核对；统计只使用本机接收间隔，不推算跨设备延迟。
 
 JSONL schema为`remote_control.xr.v1`，事件包括metadata、sdk_event、xr_frame、session_invalidated、error、exit。

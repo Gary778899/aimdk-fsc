@@ -6,8 +6,6 @@ import hashlib
 import json
 import math
 
-from .sdk import SDKEvent
-
 
 XR_SCHEMA = "remote_control.xr_raw.v1"
 XR_EVENT_FIELDS = (
@@ -202,10 +200,13 @@ class XrReadback:
                     isinstance(controllers.get(side), dict) for side in ("left", "right")):
                 counts["active_dual_hand_fields"] += 1
             if self.config is not None and event["device_id"] == self.device_id:
-                from .protocol import parse_tracking
+                from .protocol import parse_tracking_value
 
-                sdk_event = SDKEvent.from_dict({field: event[field] for field in XR_EVENT_FIELDS})
-                frame = parse_tracking(sdk_event, event["callback_seq"], self.config)
+                if event["error"]:
+                    raise ValueError(event["error"])
+                frame = parse_tracking_value(value, event["callback_seq"], self.config,
+                                             received_monotonic_s=event["received_monotonic_s"],
+                                             device_id=event["device_id"])
                 counts["active_complete_dual_hand_frames"] += frame is not None
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
             counts["invalid_payloads"] += 1

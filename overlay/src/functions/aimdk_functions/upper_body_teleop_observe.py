@@ -11,7 +11,7 @@ import time
 from remote_control.mapping import InputUnavailable, MappingConfig, Session
 from remote_control.protocol import InputConfig
 from remote_control.raw_publisher import XRRawPublisher
-from remote_control.recording import Recorder, XRLog
+from remote_control.recording import Recorder, XRLog, finish_sdk_recording
 from remote_control.sdk import SDKSource
 
 from .dual_arm_control_core import ARM_NAMES
@@ -336,44 +336,50 @@ def main(args=None):
         if receiver is not None:
             receiver.close()
         try:
-            if source is not None:
-                try:
-                    source.close()
-                except Exception as error:
-                    reason, result = 'close_failed', 1
-                    if diagnostics is not None:
-                        diagnostics.record('error', error_type=type(error).__name__, message=str(error))
-                    if xr_log is not None:
-                        xr_log.record('error', error_type=type(error).__name__, message=str(error))
-                if recorder is not None and source.is_closed:
-                    recorder.drain(source)
-                if source.error is not None:
-                    reason, result = 'callback_failed', 1
-                    if xr_log is not None:
-                        xr_log.record('error', error_type='SDKCallbackError', message=source.error)
-                    if diagnostics is not None:
-                        diagnostics.record('error', error_type='SDKCallbackError', message=source.error)
-        finally:
             try:
-                if port is not None:
-                    port.close()
-                if client is not None:
-                    node.destroy_client(client)
-                if node is not None:
-                    node.destroy_node()
-                if initialized and rclpy.ok():
-                    rclpy.shutdown()
+                failures = finish_sdk_recording(source, recorder)
+                if failures:
+                    reason, result = failures[0][0], 1
+                    for _, error_type, message in failures:
+                        try:
+                            if xr_log is not None:
+                                xr_log.record('error', error_type=error_type, message=message)
+                        finally:
+                            if diagnostics is not None:
+                                diagnostics.record('error', error_type=error_type, message=message)
             finally:
                 try:
-                    if xr_log is not None:
-                        try:
-                            if raw_publisher is not None:
-                                raw_publisher.record_summary(xr_log)
-                        finally:
-                            xr_log.close(reason)
+                    if port is not None:
+                        port.close()
+                    if client is not None:
+                        node.destroy_client(client)
+                    if node is not None:
+                        node.destroy_node()
+                    if initialized and rclpy.ok():
+                        rclpy.shutdown()
                 finally:
-                    if diagnostics is not None:
-                        diagnostics.close(reason)
+                    if xr_log is not None and raw_publisher is not None:
+                        raw_publisher.record_summary(xr_log)
+        except KeyboardInterrupt:
+            if result != 1:
+                reason, result = 'interrupted', 130
+        except Exception as error:
+            if result == 1:
+                raise
+            reason, result = 'shutdown_failed', 1
+            try:
+                if xr_log is not None:
+                    xr_log.record('error', error_type=type(error).__name__, message=str(error))
+            finally:
+                if diagnostics is not None:
+                    diagnostics.record('error', error_type=type(error).__name__, message=str(error))
+        finally:
+            try:
+                if xr_log is not None:
+                    xr_log.close(reason)
+            finally:
+                if diagnostics is not None:
+                    diagnostics.close(reason)
     return result
 
 
