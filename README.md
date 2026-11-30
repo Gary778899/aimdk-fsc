@@ -147,10 +147,11 @@ CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build \
 
 ### 3. 下载数据并保存日志
 
-示教会话按[单次示教录制流程](overlay/src/data_collection/README.md#单次示教录制与读回)在
-`data/experiments/<任务>/<会话>` 保存。运行“机器人：下载采集数据”时填入
-`<任务>/<会话>`，一次取回已确认收尾的 MCAP、实验清单、遥操和控制日志。
-任务目录名使用英文字母、数字、下划线或连字符。选择 `all` 下载全部数据。
+完整遥操试次保存在机器人 `/home/agi/aimdk-fsc/data/teleop/<试次编号>/`。
+运行“机器人：下载采集数据”时填入试次编号 `YYYYMMDD_HHMMSS[_序号]`，一次将已收尾的
+MCAP、`manifest.json`、XR 和控制日志下载到本地 `data/teleop/<试次编号>/`。
+历史 `data/experiments/<任务>/<会话>/` 仍可输入 `<任务>/<会话>` 下载，任务名可用英文字母、数字、下划线或连字符。
+输入 `all` 下载全部数据。 [单次示教录制与读回](overlay/src/data_collection/README.md#单次示教录制与读回)
 
 轨迹上传使用 VS Code 任务`机器人：推送轨迹`，将本地`data/trajectories/`内的内容
 推送到所选连接的`/home/agi/aimdk-fsc/data/trajectories/`，自动创建远端目录。

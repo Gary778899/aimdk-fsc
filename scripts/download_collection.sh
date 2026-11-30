@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
-# 下载机器人采集数据。第三个参数为 all 或 experiments 下的任务/会话相对路径。
+# 下载机器人采集数据。参数依次为本地 data 目录、机器人 SSH 主机和下载范围。
+# 下载范围支持 all、遥操试次编号或历史 experiments 下的任务/会话相对路径。
 set -eu
 
 destination="$1"
 robot_host="$2"
 trial="${3:-all}"
 remote="/home/agi/aimdk-fsc/data"
+session_id='[0-9]{8}_[0-9]{6}(_[0-9]+)?'
 
 if [[ "$trial" != all ]]; then
-    if [[ ! "$trial" =~ ^[a-zA-Z0-9_-]+/[0-9]{8}_[0-9]{6}(_[0-9]+)?$ ]]; then
-        echo '请填 all 或 任务/YYYYMMDD_HHMMSS[_序号]。' >&2
+    if [[ "$trial" =~ ^${session_id}$ ]]; then
+        relative="teleop/$trial"
+    elif [[ "$trial" =~ ^[a-zA-Z0-9_-]+/${session_id}$ ]]; then
+        relative="experiments/$trial"
+    else
+        echo '请填 all、YYYYMMDD_HHMMSS[_序号] 或历史任务/YYYYMMDD_HHMMSS[_序号]。' >&2
         exit 2
     fi
-    remote="$remote/experiments/$trial"
-    destination="$destination/experiments/$trial"
+    remote="$remote/$relative"
+    destination="$destination/$relative"
 fi
 
 status=0
@@ -30,13 +36,18 @@ elif [[ "$status" -ne 0 ]]; then
 fi
 
 if [[ "$trial" != all ]]; then
-    ssh -- "$robot_host" "python3 - '$remote/experiment.json'" <<'PY'
+    ssh -- "$robot_host" "python3 - '$remote'" <<'PY'
 import json
 from pathlib import Path
 import sys
 
 try:
-    with Path(sys.argv[1]).open(encoding='utf-8') as stream:
+    directory = Path(sys.argv[1])
+    path = directory / 'manifest.json'
+    legacy_path = directory / 'experiment.json'
+    if not path.exists() and legacy_path.exists():
+        path = legacy_path
+    with path.open(encoding='utf-8') as stream:
         manifest = json.load(stream)
     if manifest['capture']['state'] != 'finished':
         raise ValueError('会话的采集收尾尚未确认')

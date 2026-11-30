@@ -8,6 +8,11 @@ import json
 from pathlib import Path
 import sys
 
+if __package__:
+    from .record_trial import read_object, trial_manifest_path
+else:
+    from record_trial import read_object, trial_manifest_path
+
 
 XR_TOPIC = '/remote_control/xr/raw'
 XR_SCHEMA = 'remote_control.xr_raw.v1'
@@ -62,11 +67,11 @@ def read_timeline(directory, topics, trial_id):
 
 
 def read_xr_frames(path, trial_id):
-    """核对日志 path 的试次归属，建立 input_seq 到原始回调和时间的索引。"""
+    """按清单中的 trial_id 检查 XR 日志 path，返回输入编号到原始回调的索引。"""
     frames, events = {}, {}
     for line, kind, fields in read_jsonl(path):
         if line == 1 and (kind != 'metadata' or fields.get('session_id') != trial_id):
-            raise ValueError(f'{path} 的会话编号与 experiment.json 不一致')
+            raise ValueError(f'{path} 的会话编号与试次清单不一致')
         if kind == 'sdk_event':
             raw = fields['raw']
             key = raw['sdk_connection_id'], raw['callback_seq']
@@ -136,9 +141,13 @@ def align_command(fields, line, timeline, frames, xr_events, max_age_ns):
 
 
 def export_alignment(directory, stream_ids, max_age_ns):
-    """读回单次会话并返回元数据和配对行，使用当前录制格式及有效采集窗口。"""
-    session = json.loads((directory / 'session.json').read_text(encoding='utf-8'))
-    experiment = json.loads((directory / 'experiment.json').read_text(encoding='utf-8'))
+    """读取 directory 内的试次清单和采集数据，返回元数据和配对行。
+
+    stream_ids 指定参与配对的观测来源，max_age_ns 为观测样本的最大年龄，
+    单位为纳秒。清单兼容历史文件名，配对限定在有效采集窗口。
+    """
+    session = read_object(directory / 'session.json')
+    manifest = read_object(trial_manifest_path(directory))
     if not session['closed']:
         raise ValueError('请先关闭采集会话')
     clocks = clock_report(session)
@@ -147,10 +156,10 @@ def export_alignment(directory, stream_ids, max_age_ns):
     unsupported = (set(observations) - streams.keys()) | (set(observations) & {'xr_raw'})
     if unsupported:
         raise ValueError(f'无效观测来源：{sorted(unsupported)}')
-    artifacts = experiment['artifacts']
+    artifacts = manifest['artifacts']
     if not artifacts['xr'] or not artifacts['control']:
         raise ValueError('会话缺少 XR 或控制日志')
-    trial_id = experiment['trial_id']
+    trial_id = manifest['trial_id']
     frames = read_xr_frames(directory / artifacts['xr'], trial_id)
     timeline, xr_events = read_timeline(directory, [streams[stream_id] for stream_id in observations],
                                        trial_id)
@@ -162,7 +171,7 @@ def export_alignment(directory, stream_ids, max_age_ns):
     arm_names = None
     for line, event, fields in read_jsonl(directory / artifacts['control']):
         if line == 1 and (event != 'metadata' or fields.get('session_id') != trial_id):
-            raise ValueError('控制日志的会话编号与 experiment.json 不一致')
+            raise ValueError('控制日志的会话编号与试次清单不一致')
         if event == 'snapshot':
             arm_names = fields['arm_names']
         if event != 'command_published':
@@ -188,7 +197,7 @@ def export_alignment(directory, stream_ids, max_age_ns):
 def main():
     """解析会话、观测来源与允许年龄，生成新 JSONL；成功返回零，读取或配对失败返回一。"""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('session', type=Path, help='含 experiment.json 的已关闭示教目录')
+    parser.add_argument('session', type=Path, help='含试次清单（manifest.json）的已关闭示教目录')
     parser.add_argument('--output', type=Path, help='输出文件，默认写入会话内 alignment.jsonl')
     parser.add_argument('--stream', action='append', help='观测来源 ID，可重复，默认选中除 XR 外的来源')
     parser.add_argument('--max-age-ms', help='近似配对允许的样本最大年龄，默认只报告差值')

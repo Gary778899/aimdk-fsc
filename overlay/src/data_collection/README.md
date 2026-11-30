@@ -16,7 +16,7 @@ source /home/agi/aimdk-fsc/install/local_setup.bash
 | --- | --- | --- |
 | 只采机器人数据 | [启动选流](#统一启动与来源选择) → [手动起停和读回](#手动起停与读回) | MCAP、`session.json` |
 | 单独验收 PICO 输入 | [独立 PICO 输入采集](#独立-pico-输入采集) | 原始 XR MCAP、`xr.jsonl`、对账报告，可在无夹爪时使用 |
-| 录制完整的遥操试次 | [单次示教录制与读回](#单次示教录制与读回) | MCAP、XR 与控制日志、实验清单、读回报告 |
+| 录制完整的遥操试次 | [单次示教录制与读回](#单次示教录制与读回) | MCAP、XR 与控制日志、`manifest.json`、读回报告 |
 
 ### 统一启动与来源选择
 
@@ -110,11 +110,11 @@ python3 scripts/record_trial.py verify "$SESSION"
 
 ### 单次示教录制与读回
 
-**终端 A 启动采集器。** 以下为任务 `teleop_demo` 的无图像配置，显式选择 `xr_raw`。可按任务增减机器人话题。
+**终端 A 启动采集器。** 完整遥操试次使用 `/home/agi/aimdk-fsc/data/teleop/`。以下配置包含双臂与夹爪反馈、HAL 指令和 `xr_raw`。可按任务增减机器人话题。
 
 ```bash
 ros2 launch data_collection data_collection.launch.py \
-  data_root:=/home/agi/aimdk-fsc/data/experiments/teleop_demo \
+  data_root:=/home/agi/aimdk-fsc/data/teleop \
   streams:=arms,hands,arm_commands,hand_commands,xr_raw
 ```
 
@@ -159,11 +159,11 @@ python3 scripts/record_trial.py record --conditions "$CONDITIONS" -- "${TELEOP_A
 
 等待首次 Grip 提示后，按住对应侧 Grip 接管，Trigger 控制该侧夹爪。 [Grip 与执行行为](../functions/README.md#遥操持续执行)
 
-**在终端 B 按 Ctrl-C 结束，等命令返回。** 该入口负责 START，退出时先等遥操退出并收尾日志，再发 STOP。Ctrl-C 返回 `130`，采集收尾结果见 `experiment.json` 的 `capture.state`。采集器留在终端 A 等待下一轮。每次录制使用新的会话目录。
+**在终端 B 按 Ctrl-C 结束，等命令返回。** 该入口负责 START，退出时先等遥操退出并收尾日志，再发 STOP。Ctrl-C 返回 `130`，采集收尾结果见 `manifest.json` 的 `capture.state`。采集器留在终端 A 等待下一轮。每次录制使用新的会话目录。
 
 本轮执行结束后，可在终端 B 按模式控制步骤请求恢复 SD 并查询 `STAND_DEFAULT` 和 `RUNNING`。如需在 URS 下回位，先完成回位再恢复 SD。 [URS 模式控制](../functions/README.md#urs-模式控制)
 
-**读回与标注。** 将入口打印的 `会话目录` 绝对路径粘贴给下方提示。它位于 `/home/agi/aimdk-fsc/data/experiments/teleop_demo/` 下。
+**读回与标注。** 将入口打印的 `会话目录` 绝对路径粘贴给下方提示。目录名为北京时间 `YYYYMMDD_HHMMSS[_序号]`，同时用作试次编号。
 
 ```bash
 read -r -p '粘贴本次会话目录的绝对路径: ' SESSION
@@ -172,21 +172,21 @@ python3 scripts/record_trial.py verify "$SESSION"
 
 用 `readback.json` 核对采集完整性、MCAP 读回与 XR 对账。只读试次若缺少选中的 HAL 指令话题，会报告采集不完整。各字段见 [XR 对账与时间配对](#xr-对账与时间配对)。
 
-同一会话保存 `experiment.json`、`session.json`、`raw/`、`mcap_storage.yaml`、`xr.jsonl`、`control/` 和 `console.txt`。现场备注可写入 `notes.md`。按实际结果选择 `success`、`failure` 或 `aborted`，可用 `--stage` 记录任务阶段。未标注的试次为 `unlabeled`。
+同一会话保存试次清单 `manifest.json`、采集摘要 `session.json`、`raw/`、`mcap_storage.yaml`、`xr.jsonl`、`control/` 和 `console.txt`。现场备注可写入 `notes.md`。按实际结果选择 `success`、`failure` 或 `aborted`，可用 `--stage` 记录任务阶段。未标注的试次为 `unlabeled`。
 
 ```bash
 python3 scripts/record_trial.py label "$SESSION" --outcome success --reason '双臂示教完成，夹爪按计划开合'
 ```
 
-**下载。** 在终端 B 生成会话相对路径。再到本地 VS Code 运行 **机器人：下载采集数据**，选择本次使用的机器人连接并填入该路径。整次试次将下载到本地 `data/experiments/` 下的对应目录。按会话下载要求实验清单确认采集已收尾。
+**下载。** 在终端 B 取得试次编号。在本地 VS Code 运行 **机器人：下载采集数据**，选择本次使用的机器人连接并填入该编号。任务检查清单中的 `capture.state` 为 `finished`，然后将整次试次下载到本地 `data/teleop/<试次编号>/`。
 
 ```bash
-printf '%s\n' "${SESSION#/home/agi/aimdk-fsc/data/experiments/}"
+printf '%s\n' "${SESSION##*/}"
 ```
 
 ## 功能与数据范围
 
-按配置只读订阅关节反馈、HAL 指令、IMU、相机等来源，按各路接收频率将完整消息保存到 MCAP，跨来源配对留给离线分析。选中 `xr_raw` 时，同一会话也保存 XR 发布端提供的原始回调。采集器通过 ZeroMQ 处理 START／STOP／STATUS，记录逐流计数与丢弃，并提供通用 MCAP 读回。XR 协议和输入质量由 `remote_control` 解释，试次入口汇总采集与 XR 核验结果。
+按配置只读订阅关节反馈、HAL 指令、IMU、相机等来源，按各路接收频率将完整消息保存到 MCAP，跨来源配对留给离线分析。选中 `xr_raw` 时，同一会话也保存 XR 发布端提供的原始回调。采集器通过 ZeroMQ 处理 START／STOP／STATUS，记录逐流计数与丢弃，并提供通用 MCAP 读回。XR 协议和输入质量由 `remote_control` 解释。`record_trial.py` 将试次条件、文件引用、收尾状态和结果标注写入 `manifest.json`，并汇总采集与 XR 核验结果。
 
 来源目录为 [x2_sources.json](config/x2_sources.json)，包含消息类型、QoS 和图像关联内参：
 
@@ -332,7 +332,7 @@ STATUS 包含 `recording_enabled`、会话目录、队列条数／序列化消�
 
 ### XR 对账与时间配对
 
-`record_trial.py verify` 一次扫描生成 `readback.json`。查看 `data_complete`（采集完整性）、`raw_mcap_verified`（MCAP 读回）和 `xr_readback`（XR 输入与对账）。完整试次从 `experiment.json` 读取目标设备、试次编号和 XR 日志引用，独立 XR 会话从同次 JSONL 获取设备和输入配置。退出码 0 表示完整性、MCAP 及对账通过，1 表示数据或 XR 质量不足，2 表示结构、读回或协议错误。
+`record_trial.py verify` 一次扫描生成 `readback.json`。查看 `data_complete`（采集完整性）、`raw_mcap_verified`（MCAP 读回）和 `xr_readback`（XR 输入与对账）。完整试次从 `manifest.json` 读取目标设备、试次编号和 XR 日志引用，历史试次仍可使用 `experiment.json` 读回、标注、时间配对和下载。独立 XR 会话从同次 JSONL 获取设备和输入配置。退出码 0 表示完整性、MCAP 及对账通过，1 表示数据或 XR 质量不足，2 表示结构、读回或协议错误。
 
 `xr_raw` 保存遥操进程发布的 `/remote_control/xr/raw`，类型为 `std_msgs/msg/String`。
 JSON 信封 `remote_control.xr_raw.v1` 保留 SDK 原始 Base64 载荷、回调类型、设备、

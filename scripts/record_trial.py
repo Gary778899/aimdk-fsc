@@ -16,6 +16,8 @@ import time
 
 
 DEFAULT_ENDPOINT = 'tcp://127.0.0.1:5555'
+MANIFEST_NAME = 'manifest.json'
+LEGACY_MANIFEST_NAME = 'experiment.json'
 MANAGED_OPTIONS = ('--publish-xr-raw', '--session-id', '--xr-output', '--log-dir', '--help')
 READBACK_ERRORS = (OSError, ValueError, KeyError, TypeError, OverflowError, ImportError, RuntimeError)
 
@@ -42,13 +44,20 @@ def write_json(path, value):
             temporary.unlink(missing_ok=True)
 
 
+def trial_manifest_path(directory):
+    """返回会话目录内的清单路径，优先选用新文件名并兼容历史文件名。"""
+    path = directory / MANIFEST_NAME
+    legacy_path = directory / LEGACY_MANIFEST_NAME
+    return legacy_path if not path.exists() and legacy_path.exists() else path
+
+
 @contextmanager
 def update_manifest(directory):
-    """独占更新会话清单；读回结果与人工标注的并发更新各自保留。"""
+    """在 directory 的独占锁内提交清单对象，保留并发标注和核验更新。"""
     descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
-        path = directory / 'experiment.json'
+        path = trial_manifest_path(directory)
         manifest = read_object(path)
         yield manifest
         write_json(path, manifest)
@@ -145,7 +154,11 @@ def record(options):
 
 
 def record_session(options, conditions, args, device_id):
-    """协调一次 START、遥操、STOP 和清单落盘，返回会话进程退出码。"""
+    """在采集器分配的目录记录本次示教，返回录制与收尾的退出码。
+
+    options 提供采集端点与超时，conditions 为实验条件，args 为遥操参数，
+    device_id 为目标设备标识。启动与采集结束状态写入 manifest.json。
+    """
     directory = child = manifest = None
     start_error = None
     interrupted = None
@@ -193,7 +206,7 @@ def record_session(options, conditions, args, device_id):
         if not path or path == previous.get('session_dir') or not Path(path).is_absolute():
             raise RuntimeError(start_error or '采集器未提供新会话的绝对路径')
         directory = Path(path)
-        if (directory / 'experiment.json').exists():
+        if trial_manifest_path(directory).exists():
             directory = None
             raise RuntimeError('新会话目录已有实验清单')
         command = ['ros2', 'run', 'aimdk_functions', 'upper_body_teleop_observe', *args,
@@ -208,7 +221,7 @@ def record_session(options, conditions, args, device_id):
             artifacts=dict(session='session.json', raw='raw', mcap_storage='mcap_storage.yaml',
                            xr=None, control=None, console=None, readback=None),
             outcome=dict(status='unlabeled'), clocks=dict(start=start))
-        write_json(directory / 'experiment.json', manifest)
+        write_json(directory / MANIFEST_NAME, manifest)
         print(f'会话目录 {directory}', flush=True)
         if start_error:
             raise RuntimeError(start_error)
@@ -248,7 +261,11 @@ def record_session(options, conditions, args, device_id):
 
 
 def finalize(directory, options, manifest, child):
-    """收尾采集并记录可用产物；返回采集存储是否确认正常关闭。"""
+    """在 options 指定端点停止 directory 对应的采集，返回收尾是否完成。
+
+    manifest 为本次录制的清单对象，存在时写入关闭状态、child 遥操进程的退出
+    结果以及可用产物。
+    """
     status, error = {}, None
     try:
         status, error = finish_capture(options, directory)
@@ -277,7 +294,7 @@ def finalize(directory, options, manifest, child):
                                      control=str(control_path.relative_to(directory)) if control_path else None,
                                      console='console.txt' if (directory / 'console.txt').is_file() else None)
         manifest['clocks']['end'] = clock_anchor()
-        write_json(directory / 'experiment.json', manifest)
+        write_json(directory / MANIFEST_NAME, manifest)
     return finished(status) and status.get('complete') is True
 
 
@@ -350,7 +367,11 @@ def inspect_trial(directory, manifest, options):
 
 
 def verify(directory, manifest, options):
-    """保存组合读回报告，更新已有实验清单并返回核验退出码。"""
+    """按 options 核验 directory 内的采集与 XR，保存报告并返回核验退出码。
+
+    manifest 为试次清单对象，核验结果写回现有清单文件。独立 XR 会话
+    仅保存报告。
+    """
     report, returncode = inspect_trial(directory, manifest, options)
     if manifest is None:
         write_json(directory / 'readback.json', report)
@@ -389,12 +410,12 @@ def main():
                 parser.error('--timeout-ms 必须大于 0')
             return record(options)
         directory = options.session_dir.expanduser().resolve()
-        manifest_path = directory / 'experiment.json'
+        manifest_path = trial_manifest_path(directory)
         if options.action == 'verify':
             if not manifest_path.exists():
                 return verify(directory, None, options)
             if any(value is not None for value in (options.xr_jsonl, options.xr_device_id, options.xr_input_config)):
-                checking.error('--xr-jsonl、--xr-device-id 和 --xr-input-config 仅适用于无 experiment.json 的会话')
+                checking.error('--xr-jsonl、--xr-device-id 和 --xr-input-config 仅适用于无试次清单的会话')
         manifest = read_object(manifest_path)
         if manifest['capture']['state'] == 'recording':
             raise ValueError('请等待录制入口写入会话终态')
