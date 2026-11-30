@@ -195,15 +195,17 @@ class UpperBodyExecutor:
     def execute(self, captured, target, trajectory):
         """执行完整轨迹；home和trajectory跟踪误差仅观测，其余沿用5度跟踪中止门槛。
 
-        所有动作均要求终点新反馈在5度容差内持续0.3秒，额外最多2秒。
-        trajectory提供同一时间轴的完整目标；夹爪仅更新开度并持续发送。
+        所有动作均要求终点手臂反馈在5度容差内且源时间跨度达到0.3秒，额外最多2秒。
+        captured和target分别为完整起点和终点，trajectory提供同一时间轴上的完整目标。
+        夹爪仅更新开度并持续发送。确认后返回各路反馈；校验失败或超时抛出ControlFailure。
         """
         self.enable_commands(captured)
         first = self.feedback.checked()
         began = time.monotonic()
         self.began, self.trajectory = began, trajectory
         arrival = began + self.options.duration
-        stable_since = None
+        last_arm_stamp = first['arm'].stamp
+        stable_since_stamp = None
         self.command_target = trajectory.at(0.)
         self.diagnostics.record('motion_begin', origin_rad=list(captured.arm_rad),
                                 target_rad=list(target.arm_rad), duration_s=self.options.duration,
@@ -219,9 +221,12 @@ class UpperBodyExecutor:
         while True:
             values = self.spin()
             now = time.monotonic()
+            arm = values['arm']
+            arm_advanced = arm.stamp > last_arm_stamp
+            last_arm_stamp = arm.stamp
             expected = self.last_sent if self.last_sent is not None else captured
             if self.tracking_policy != 'observation_only':
-                check_arm(values['arm'].positions, expected.arm_rad, tolerance=ARM_TRACKING_TOLERANCE)
+                check_arm(arm.positions, expected.arm_rad, tolerance=ARM_TRACKING_TOLERANCE)
             if now >= arrival:
                 newer = (self.last_sent is not None and self.last_elapsed >= self.options.duration
                          and self.last_sent.hand_openings == target.hand_openings) and all(
@@ -232,21 +237,28 @@ class UpperBodyExecutor:
                     newer = (newer and self.last_sent_compensation is not None
                              and self.last_sent_compensation['blend'] == 1.)
                 reached = all(abs(actual - desired) <= ARM_ENDPOINT_TOLERANCE
-                              for actual, desired in zip(values['arm'].positions, expected.arm_rad))
-                stable_since = (stable_since if stable_since is not None else now) if newer and reached else None
-                if stable_since is not None and now - stable_since >= ENDPOINT_STABLE_S:
+                              for actual, desired in zip(arm.positions, expected.arm_rad))
+                if not (newer and reached):
+                    stable_since_stamp = None
+                elif arm_advanced and stable_since_stamp is None:
+                    stable_since_stamp = arm.stamp
+                if (arm_advanced and stable_since_stamp is not None
+                        and arm.stamp - stable_since_stamp >= ENDPOINT_STABLE_S):
                     self.stop()
-                    self.diagnostics.record('endpoint_confirmed', arm_rad=list(values['arm'].positions),
+                    self.diagnostics.record('endpoint_confirmed', arm_rad=list(arm.positions),
                                             target_rad=list(expected.arm_rad),
                                             ideal_target_rad=list(target.arm_rad),
                                             hand_openings=list(values['hand'].positions),
                                             hand_target=list(target.hand_openings),
                                             hand_opening_check=False, hand_state_check=False,
+                                            arm_feedback_stable_start_stamp_s=stable_since_stamp,
+                                            arm_feedback_stable_end_stamp_s=arm.stamp,
                                             published_count=self.sequence)
                     return values
                 if now > arrival + SETTLING_TIMEOUT_S:
-                    self.diagnostics.record('endpoint_timeout', arm_rad=list(values['arm'].positions),
-                                            target_rad=list(expected.arm_rad), ideal_target_rad=list(target.arm_rad), fresh_feedback=newer,
+                    self.diagnostics.record('endpoint_timeout', arm_rad=list(arm.positions),
+                                            target_rad=list(expected.arm_rad),
+                                            ideal_target_rad=list(target.arm_rad), fresh_feedback=newer,
                                             hand_states=values['hand'].data['hands'])
                     raise ControlFailure(f'关节终点未在额外{SETTLING_TIMEOUT_S:g}秒内'
                                          f'连续确认{ENDPOINT_STABLE_S:g}秒')

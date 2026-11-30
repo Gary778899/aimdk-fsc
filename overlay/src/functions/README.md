@@ -455,8 +455,11 @@ ros2 run aimdk_functions upper_body_control gripper --side both \
 ROS时钟停滞上限沿用0.2秒。仅命令使用当前ROS时间，不改写反馈源时间。
 反馈QoS沿用best_effort/transient_local，补偿传感器及HAL命令best_effort/volatile，发布深度10。
 
-发布50Hz，间隔上限80ms；全部关节跟踪容差±5°，终点容差±5°，终点新反馈连续确认0.3秒，
-轨迹或夹爪持续发送结束后额外最多等待2秒。终点须已实际发布完整目标，补偿进度达到1。
+发布50Hz，间隔上限80ms，全部关节跟踪容差±5°。终点须已实际发布完整目标，启用补偿时进度达到1。
+双臂反馈均在终点容差±5°内时，以首末合格手臂反馈的源时间差确认0.3秒。重复源时间不累计，
+超差后从下一帧合格且源时间推进的反馈重新计时。轨迹或夹爪持续发送结束后额外最多等待2秒。
+成功时可在 `endpoint_confirmed` 的 `arm_feedback_stable_start_stamp_s` 和
+`arm_feedback_stable_end_stamp_s` 中核对实际确认窗口。
 到位比较对象为实际发送目标，原理想轨迹和反馈FK另行记录。
 执行前以采样实际反馈为基准检查姿态漂移，容差保持±3°；mc-command来源还以采样命令
 为基准复核命令漂移，容差同为±3°。命令与实际位置的静态差值记录在日志，
