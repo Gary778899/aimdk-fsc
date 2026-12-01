@@ -24,6 +24,7 @@ WORKSPACE_EXCLUDES = (
     "install/",
     "exports/",
     "/data/",
+    "/realsense_ws/",
     "log/",
     "/docs/",
     ".venv/",
@@ -85,8 +86,8 @@ def run_rsync(args, *, preview):
     subprocess.run(command, check=True)
 
 
-def run_downloads(host, scope, trial, *, preview):
-    """预览或下载所选日志和数据，返回首个失败的退出码，全部成功返回 0。"""
+def run_downloads(host, scope, folder, trial, *, preview):
+    """预览或下载主机上的日志和指定数据。folder 为空时选整个 data，trial 为编号或 all。返回首个失败退出码，成功返回 0。"""
     phases = {"仅日志": ("日志",), "仅数据": ("数据",), "全部下载": ("日志", "数据")}
     operation = "预览" if preview else "下载"
     status = 0
@@ -110,6 +111,8 @@ def run_downloads(host, scope, trial, *, preview):
                     "bash", str(SCRIPTS / "download_collection.sh"),
                     str(WORKSPACE / "data"), host, trial,
                 ]
+                if folder:
+                    args.extend(("--folder", folder))
                 if preview:
                     args.append("--dry-run")
                 subprocess.run(args, check=True)
@@ -126,20 +129,29 @@ def run_downloads(host, scope, trial, *, preview):
 
 def download(host, scope):
     """在所选主机上预览并确认下载。返回退出码，取消时返回 None。"""
+    folder = ""
     trial = "all"
     if scope == "仅数据":
-        trial = input(
-            "输入试次编号 YYYYMMDD_HHMMSS[_序号]、历史任务/试次编号，"
-            "或输入 all 下载全部数据 [all，0 返回]："
-        ).strip() or "all"
-        if trial == "0":
+        folder = input(
+            "输入 data 下的文件夹名称（如 whole_body_imu、teleop、experiments/任务名）"
+            " [all 下载全部数据，0 或回车返回]："
+        ).strip()
+        if folder in ("", "0"):
             return None
+        if folder == "all":
+            folder = ""
+        else:
+            trial = input(
+                "输入试次编号 YYYYMMDD_HHMMSS[_序号] [all 或回车下载此文件夹，0 取消]："
+            ).strip() or "all"
+            if trial == "0":
+                return None
 
-    status = run_downloads(host, scope, trial, preview=True)
+    status = run_downloads(host, scope, folder, trial, preview=True)
     if status:
         return status
     if confirm("是否下载？"):
-        return run_downloads(host, scope, trial, preview=False)
+        return run_downloads(host, scope, folder, trial, preview=False)
     return None
 
 

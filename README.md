@@ -139,7 +139,7 @@ CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build \
 运行相机的终端再加载 `/home/agi/aimdk-fsc/realsense_ws/install/local_setup.bash`。
 左右 D405 的序列号绑定、统一启动和单帧 PNG 保存步骤见
 [功能包相机说明](overlay/src/functions/README.md#左右腕部-d405-与单帧图像)。
-图像默认写入项目 `data/images/`，通过文件管理入口选择 **下载 → 仅数据**，输入 `all` 下载。
+图像默认写入项目 `data/images/`，通过文件管理入口选择 **下载 → 仅数据**，依次输入 `images` 和 `all` 下载。
 
 根据容器内构建和实机测试结果在本地继续修改，再次同步并验证。
 进入容器的常用命令见下文；如容器名称或配置变更，先核对实际环境。
@@ -149,9 +149,9 @@ CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build \
 停止实验、自研节点和采集，等待录制与日志写盘。在 **机器人：文件管理 → 下载** 中选择范围：
 
 - **仅日志**将机器人 `/home/agi/aimdk-fsc/log/` 下载到本地 `log/`。目录缺失时跳过。
-- **仅数据**接受 `all` 或直接回车，将机器人 `/home/agi/aimdk-fsc/data/` 下载到本地 `data/`。整个远端数据目录缺失时跳过。
-  输入 `YYYYMMDD_HHMMSS[_序号]` 时，检查试次已收尾，再将 MCAP、`manifest.json`、XR 和控制日志下载到本地 `data/teleop/<试次编号>/`。
-  历史 `data/experiments/<任务>/<会话>/` 仍可用 `<任务>/<会话>` 下载，任务名可用英文字母、数字、下划线或连字符。 [单次示教录制与读回](overlay/src/data_collection/README.md#单次示教录制与读回)
+- **仅数据**先输入机器人 `/home/agi/aimdk-fsc/data/` 下的文件夹，如 `whole_body_imu`、`teleop` 或 `experiments/<任务>`。每级名称可用英文字母、数字、下划线和连字符。输入 `all` 下载整个 `data/`，目录缺失时跳过。
+  选定文件夹后，输入 `YYYYMMDD_HHMMSS[_序号]` 下载一次采集，或输入 `all` 或直接回车下载该文件夹。下载保留 `data/` 下的相对路径。
+  按编号下载会检查试次清单的 `capture.state` 为 `finished`，独立采集则检查 `session.json` 的 `closed` 为 `true`。 [单次示教录制与读回](overlay/src/data_collection/README.md#单次示教录制与读回)
 - **全部下载**下载项目日志和整个数据目录。终端分别显示结果，任一项失败时任务返回失败。
 
 下载预览列出拟新增或更新的文件，确认后创建所需本地目录。下载使用 `--checksum`

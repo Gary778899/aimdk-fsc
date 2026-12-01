@@ -1,30 +1,49 @@
 #!/usr/bin/env bash
-# 下载机器人采集数据。参数依次为本地 data 目录、机器人 SSH 主机和下载范围。
-# 下载范围支持 all、遥操试次编号或历史 experiments 下的任务/会话相对路径。
-# 第四个参数可用 --dry-run 预览传输内容。
+# 下载机器人采集数据。用法：本地 data 目录 SSH 主机 [试次编号或 all] [--folder 相对路径] [--dry-run]。
+# 省略 --folder 时仍支持按遥操编号或历史任务/试次编号下载。
 set -eu
 
 destination="$1"
 robot_host="$2"
 trial="${3:-all}"
-mode="${4:-}"
+shift "$(( $# >= 3 ? 3 : 2 ))"
+folder=""
 remote="/home/agi/aimdk-fsc/data"
 session_id='[0-9]{8}_[0-9]{6}(_[0-9]+)?'
 
-case "$mode" in
-    ''|--dry-run) ;;
-    *) echo '第四个参数仅支持 --dry-run。' >&2; exit 2 ;;
-esac
-
-if [[ "$trial" != all ]]; then
-    if [[ "$trial" =~ ^${session_id}$ ]]; then
-        relative="teleop/$trial"
-    elif [[ "$trial" =~ ^[a-zA-Z0-9_-]+/${session_id}$ ]]; then
-        relative="experiments/$trial"
-    else
-        echo '请填 all、YYYYMMDD_HHMMSS[_序号] 或历史任务/YYYYMMDD_HHMMSS[_序号]。' >&2
+if [[ "${1:-}" == --folder ]]; then
+    folder="${2:-}"
+    if [[ ! "$folder" =~ ^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$ ]]; then
+        echo '请输入 data 下的相对文件夹路径，每级名称可用英文字母、数字、下划线和连字符。' >&2
         exit 2
     fi
+    shift 2
+fi
+
+mode="${1:-}"
+if [[ "$#" -gt 1 || ( -n "$mode" && "$mode" != --dry-run ) ]]; then
+    echo '请在试次编号或 all 后填写 [--folder 相对路径] [--dry-run]。' >&2
+    exit 2
+fi
+
+if [[ -z "$folder" && "$trial" != all ]]; then
+    if [[ "$trial" =~ ^[a-zA-Z0-9_-]+/${session_id}$ ]]; then
+        folder="experiments/${trial%/*}"
+        trial="${trial##*/}"
+    else
+        folder="teleop"
+    fi
+fi
+
+relative="$folder"
+if [[ "$trial" != all ]]; then
+    if [[ ! "$trial" =~ ^${session_id}$ ]]; then
+        echo '请输入试次编号 YYYYMMDD_HHMMSS[_序号] 或 all。' >&2
+        exit 2
+    fi
+    relative="$folder/$trial"
+fi
+if [[ -n "$relative" ]]; then
     remote="$remote/$relative"
     destination="$destination/$relative"
 fi
@@ -32,11 +51,11 @@ fi
 status=0
 ssh -n -- "$robot_host" "if [ -d '$remote' ]; then exit 0; elif [ ! -e '$remote' ]; then exit 3; else exit 1; fi" || status=$?
 if [[ "$status" -eq 3 ]]; then
-    if [[ "$trial" == all ]]; then
+    if [[ -z "$relative" ]]; then
         echo '无数据可下载，机器人 data 目录不存在。'
         exit 0
     fi
-    echo "机器人会话目录不存在：$trial" >&2
+    echo "机器人数据目录不存在：$remote" >&2
     exit 3
 elif [[ "$status" -ne 0 ]]; then
     echo "无法检查机器人数据目录：$robot_host:$remote" >&2
@@ -55,9 +74,13 @@ try:
     legacy_path = directory / 'experiment.json'
     if not path.exists() and legacy_path.exists():
         path = legacy_path
-    with path.open(encoding='utf-8') as stream:
-        manifest = json.load(stream)
-    if manifest['capture']['state'] != 'finished':
+    if path.exists():
+        with path.open(encoding='utf-8') as stream:
+            finished = json.load(stream)['capture']['state'] == 'finished'
+    else:
+        with (directory / 'session.json').open(encoding='utf-8') as stream:
+            finished = json.load(stream)['closed'] is True
+    if not finished:
         raise ValueError('会话的采集收尾尚未确认')
 except (OSError, ValueError, KeyError, TypeError) as error:
     raise SystemExit(f'无法下载会话：{error}')
