@@ -48,8 +48,16 @@ if [[ -n "$relative" ]]; then
     destination="$destination/$relative"
 fi
 
+ssh_options=()
+rsync_options=(-az --checksum --itemize-changes --human-readable)
+# 文件管理入口通过控制套接字复用已认证的 SSH 连接。
+if [[ -n "${AIMDK_SSH_CONTROL_PATH:-}" ]]; then
+    ssh_options=(-S "$AIMDK_SSH_CONTROL_PATH" -o ControlMaster=no -o BatchMode=yes)
+    rsync_options+=(-e "ssh -S '$AIMDK_SSH_CONTROL_PATH' -o ControlMaster=no -o BatchMode=yes")
+fi
+
 status=0
-ssh -n -- "$robot_host" "if [ -d '$remote' ]; then exit 0; elif [ ! -e '$remote' ]; then exit 3; else exit 1; fi" || status=$?
+ssh "${ssh_options[@]}" -n -- "$robot_host" "if [ -d '$remote' ]; then exit 0; elif [ ! -e '$remote' ]; then exit 3; else exit 1; fi" || status=$?
 if [[ "$status" -eq 3 ]]; then
     if [[ -z "$relative" ]]; then
         echo '无数据可下载，机器人 data 目录不存在。'
@@ -62,8 +70,9 @@ elif [[ "$status" -ne 0 ]]; then
     exit "$status"
 fi
 
+completion_notice=""
 if [[ "$trial" != all ]]; then
-    ssh -- "$robot_host" "python3 - '$remote'" <<'PY'
+    completion_notice=$(ssh "${ssh_options[@]}" -- "$robot_host" "python3 - '$remote'" <<'PY'
 import json
 from pathlib import Path
 import sys
@@ -78,16 +87,21 @@ try:
         with path.open(encoding='utf-8') as stream:
             finished = json.load(stream)['capture']['state'] == 'finished'
     else:
-        with (directory / 'session.json').open(encoding='utf-8') as stream:
+        try:
+            stream = (directory / 'session.json').open(encoding='utf-8')
+        except FileNotFoundError:
+            print('下载完成。远端试次缺少 session.json，已跳过采集收尾检查。')
+            sys.exit(0)
+        with stream:
             finished = json.load(stream)['closed'] is True
     if not finished:
         raise ValueError('会话的采集收尾尚未确认')
 except (OSError, ValueError, KeyError, TypeError) as error:
     raise SystemExit(f'无法下载会话：{error}')
 PY
+    )
 fi
 
-rsync_options=(-az --checksum --itemize-changes --human-readable)
 printf '%s:%s/ → %s/\n' "$robot_host" "$remote" "$destination"
 if [[ "$mode" == --dry-run ]]; then
     rsync_options+=(--dry-run)
@@ -95,5 +109,8 @@ else
     mkdir -p -- "$destination"
     rsync_options+=(--info=progress2)
 fi
-exec rsync "${rsync_options[@]}" -- \
+rsync "${rsync_options[@]}" -- \
     "$robot_host:$remote/" "$destination/"
+if [[ "$mode" != --dry-run && -n "$completion_notice" ]]; then
+    printf '\n%s\n' "$completion_notice"
+fi

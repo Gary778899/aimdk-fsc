@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """在本地终端预览并执行机器人文件下载、推送和清理。"""
 
+import os
 import shlex
 import subprocess
 import sys
@@ -63,7 +64,7 @@ def choose(title, options, back="返回"):
 
 def confirm(prompt):
     """显示执行提示，输入 y 或 yes 时返回 True。"""
-    return input(f"{prompt} [y/N]：").strip().lower() in ("y", "yes")
+    return input(f"{prompt} [y/n]：").strip().lower() in ("y", "yes")
 
 
 def remote_directory_exists(host, path, *, ssh_options=()):
@@ -89,8 +90,13 @@ def run_rsync(args, *, preview):
     subprocess.run(command, check=True)
 
 
-def run_downloads(host, scope, folder, trial, *, preview):
-    """预览或下载主机上的日志和指定数据。folder 为空时选整个 data，trial 为编号或 all。返回首个失败退出码，成功返回 0。"""
+def run_downloads(host, scope, folder, trial, *, control_path, preview):
+    """通过指定 SSH 控制套接字预览或下载日志和数据。
+
+    folder 为空时选整个 data，trial 为编号或 all。返回首个失败退出码，成功返回 0。
+    """
+    ssh_options = ssh_reuse_options(control_path)
+    remote_shell = shlex.join(["ssh", *ssh_options])
     phases = {"仅日志": ("日志",), "仅数据": ("数据",), "全部下载": ("日志", "数据")}
     operation = "预览" if preview else "下载"
     status = 0
@@ -98,13 +104,13 @@ def run_downloads(host, scope, folder, trial, *, preview):
         print(f"\n{section}{operation}", flush=True)
         try:
             if section == "日志":
-                if not remote_directory_exists(host, f"{REMOTE_ROOT}/log"):
+                if not remote_directory_exists(host, f"{REMOTE_ROOT}/log", ssh_options=ssh_options):
                     print("无日志可下载，机器人 log 目录不存在。")
                     continue
                 print(f"{host}:{REMOTE_ROOT}/log/ → {WORKSPACE}/log/", flush=True)
                 run_rsync(
                     [
-                        "--checksum", "--relative", "--ignore-missing-args", "--",
+                        "-e", remote_shell, "--checksum", "--relative", "--ignore-missing-args", "--",
                         f"{host}:{REMOTE_ROOT}/./log/", f"{WORKSPACE}/",
                     ],
                     preview=preview,
@@ -118,7 +124,9 @@ def run_downloads(host, scope, folder, trial, *, preview):
                     args.extend(("--folder", folder))
                 if preview:
                     args.append("--dry-run")
-                subprocess.run(args, check=True)
+                subprocess.run(
+                    args, check=True, env={**os.environ, "AIMDK_SSH_CONTROL_PATH": control_path},
+                )
         except subprocess.CalledProcessError as error:
             print(f"{section}{operation}失败，退出码 {error.returncode}。", file=sys.stderr)
             status = status or error.returncode
@@ -150,17 +158,23 @@ def download(host, scope):
             if trial == "0":
                 return None
 
-    status = run_downloads(host, scope, folder, trial, preview=True)
-    if status:
-        return status
-    if confirm("是否下载？"):
-        return run_downloads(host, scope, folder, trial, preview=False)
+    with shared_ssh(host) as control_path:
+        status = run_downloads(host, scope, folder, trial, control_path=control_path, preview=True)
+        if status:
+            return status
+        if confirm("是否下载？"):
+            return run_downloads(host, scope, folder, trial, control_path=control_path, preview=False)
     return None
 
 
+def ssh_reuse_options(control_path):
+    """返回复用指定控制套接字的 SSH 选项，连接不可用时禁止交互式认证。"""
+    return ["-S", control_path, "-o", "ControlMaster=no", "-o", "BatchMode=yes"]
+
+
 @contextmanager
-def push_ssh(host):
-    """为所选主机建立一次推送专用的 SSH 主连接，提供复用选项并在退出时关闭连接。
+def shared_ssh(host):
+    """为所选主机建立文件传输用的 SSH 主连接，提供控制套接字路径并在退出时关闭连接。
 
     主连接建立失败时抛出子进程异常。
     """
@@ -172,7 +186,7 @@ def push_ssh(host):
             check=True,
         )
         try:
-            yield ["-S", socket, "-o", "ControlMaster=no", "-o", "BatchMode=yes"]
+            yield socket
         finally:
             subprocess.run(
                 ["ssh", "-S", socket, "-O", "exit", "--", host],
@@ -192,7 +206,8 @@ def push(host, scope):
         options = ["--checksum"]
         sources = [f"{WORKSPACE}/data/trajectories/"]
 
-    with push_ssh(host) as ssh_options:
+    with shared_ssh(host) as control_path:
+        ssh_options = ssh_reuse_options(control_path)
         exists = remote_directory_exists(host, target, ssh_options=ssh_options)
         remote_shell = shlex.join(["ssh", *ssh_options])
         args = ["-e", remote_shell, *options, "--", *sources, f"{host}:{target}/"]

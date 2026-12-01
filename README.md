@@ -153,9 +153,10 @@ CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build \
 - **仅日志**将机器人 `/home/agi/aimdk-fsc/log/` 下载到本地 `log/`。目录缺失时跳过。
 - **仅数据**先输入机器人 `/home/agi/aimdk-fsc/data/` 下的文件夹，如 `whole_body_imu`、`teleop` 或 `experiments/<任务>`。每级名称可用英文字母、数字、下划线和连字符。输入 `all` 下载整个 `data/`，目录缺失时跳过。
   选定文件夹后，输入 `YYYYMMDD_HHMMSS[_序号]` 下载一次采集，或输入 `all` 或直接回车下载该文件夹。下载保留 `data/` 下的相对路径。
-  按编号下载会检查试次清单的 `capture.state` 为 `finished`，独立采集则检查 `session.json` 的 `closed` 为 `true`。 [单次示教录制与读回](overlay/src/data_collection/README.md#单次示教录制与读回)
+  按编号下载会检查试次清单的 `capture.state` 为 `finished`。没有试次清单时，若存在 `session.json` 则检查其 `closed` 为 `true`。两者均缺失时照常下载，成功后在终端提示已跳过采集收尾检查。 [单次示教录制与读回](overlay/src/data_collection/README.md#单次示教录制与读回)
 - **全部下载**下载项目日志和整个数据目录。终端分别显示结果，任一项失败时任务返回失败。
 
+同一次下载的目录检查、试次收尾检查、预览和传输共用一条 SSH 连接，使用密码登录时在连接建立时输入一次。
 下载预览列出拟新增或更新的文件，确认后创建所需本地目录。下载使用 `--checksum`
 比较内容并更新同路径文件，保留机器人源文件及本地独有文件。每次采集使用独立会话目录名，避免覆盖历史数据。
 下载结束后核对会话文件和日志。
