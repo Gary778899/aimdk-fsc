@@ -1,0 +1,13 @@
+robot_model: x2-ultra
+policy_robot_id: lx2501_3_t2d5
+policy: CPGTeleCon
+assets:
+  rl/cpgtelecon_config.yaml:
+    source: deploy/mc/bin/mc_param/src/robot/lx2501_3_t2d5/rl/cpgtelecon_config.yaml
+  rl_models/cpgtelecon_v3_fix.onnx:
+    source: deploy/mc/bin/mc_param/src/robot/lx2501_3_t2d5/rl_models/cpgtelecon_v3_fix.onnx
+  arm_reference.yaml:
+    source: deploy/mc/bin/mc_param/src/robot/lx2501_3_t2d5/classic/animation_player.yaml
+    source_sections: 首组 arm_joints 与首组 planner.default_pos
+    selection: CPGTeleCon BaseConfig.seq 最后八轴，按关节名匹配
+sha256_manifest: ../SHA256SUMS

@@ -43,8 +43,8 @@ data/、log/、exports/
 远端项目目录为 `/home/agi/aimdk-fsc/`，连接地址在 [robot_tasks.py](scripts/robot_tasks.py) 中维护。
 
 工作区推送使用 rsync `--relative` 的 `/./` 分界，将本地 `overlay/src/` 映射到
-机器人 `aimdk-fsc/src/`，将根目录 `scripts/`、`docker/` 映射到同名目录。
-只有这三个目录参与同步；厂商副本、`realsense_ws/`、本地研究文档和数据不会被推送。
+机器人 `aimdk-fsc/src/`，将根目录 `scripts/`、`docker/`、`deploy/deploy_real/` 映射到同名路径。
+实机部署文件统一放入 `deploy/deploy_real/`，各级 Markdown 文件由 `*.md` 排除规则过滤。 [实机部署资产](deploy/README.md#实机只读推理资产)
 沿用 `--delete`，只清理上述目标目录中本地已不存在且未被排除规则保护的内容。
 排除 `docker/vendor/`、数据、日志、构建产物和 `src/locomotion_wrapper/` 等，
 不使用 `--delete-excluded`。受保护的旧安装产物不会因推送自动清理。

@@ -1,3 +1,5 @@
 # 保持与仓库根目录相同的原厂交付资产管理方式。
 /mc/
 /sim_mujoco/
+/deploy_real/cpgtelecon/rl/cpgtelecon_config.yaml
+/deploy_real/cpgtelecon/rl_models/cpgtelecon_v3_fix.onnx

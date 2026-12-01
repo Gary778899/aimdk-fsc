@@ -1,0 +1,39 @@
+# 原厂 MC 的 DAMPING_DEFAULT 命令采样。腿、腰、臂、头序号分别为 6366442、6367243、6368168、1273786。
+# 原厂站立命令采样。腰、臂、头序号分别为 6277588、6742096、1348576。
+# 位置单位 rad，刚度单位 N·m/rad，阻尼单位 N·m·s/rad。
+groups:
+  leg:
+    left_hip_pitch_joint: {stop_damping: 9.0}
+    left_hip_roll_joint: {stop_damping: 8.0}
+    left_hip_yaw_joint: {stop_damping: 8.0}
+    left_knee_joint: {stop_damping: 8.0}
+    left_ankle_pitch_joint: {stop_damping: 7.5}
+    left_ankle_roll_joint: {stop_damping: 3.0}
+    right_hip_pitch_joint: {stop_damping: 9.0}
+    right_hip_roll_joint: {stop_damping: 8.0}
+    right_hip_yaw_joint: {stop_damping: 8.0}
+    right_knee_joint: {stop_damping: 8.0}
+    right_ankle_pitch_joint: {stop_damping: 7.5}
+    right_ankle_roll_joint: {stop_damping: 3.0}
+  waist:
+    waist_yaw_joint: {stop_damping: 5.0, hold_stiffness: 40.0, hold_damping: 8.0}
+    waist_pitch_joint: {stop_damping: 5.0}
+    waist_roll_joint: {stop_damping: 5.0}
+  arm:
+    left_shoulder_pitch_joint: {hold_position_rad: 0.4, hold_stiffness: 30.0, hold_damping: 1.0, stop_damping: 4.0}
+    left_shoulder_roll_joint: {hold_position_rad: 0.0, hold_stiffness: 20.0, hold_damping: 1.0, stop_damping: 5.0}
+    left_shoulder_yaw_joint: {hold_position_rad: 0.0, hold_stiffness: 20.0, hold_damping: 1.0, stop_damping: 3.0}
+    left_elbow_joint: {hold_position_rad: -1.2, hold_stiffness: 50.0, hold_damping: 1.0, stop_damping: 3.0}
+    left_wrist_yaw_joint: {hold_position_rad: 0.0, hold_stiffness: 50.0, hold_damping: 1.0, stop_damping: 3.0}
+    left_wrist_pitch_joint: {hold_position_rad: 0.0, hold_stiffness: 20.0, hold_damping: 1.0, stop_damping: 1.0}
+    left_wrist_roll_joint: {hold_position_rad: 0.0, hold_stiffness: 20.0, hold_damping: 1.0, stop_damping: 1.0}
+    right_shoulder_pitch_joint: {hold_position_rad: 0.4, hold_stiffness: 30.0, hold_damping: 1.0, stop_damping: 4.0}
+    right_shoulder_roll_joint: {hold_position_rad: 0.0, hold_stiffness: 20.0, hold_damping: 1.0, stop_damping: 5.0}
+    right_shoulder_yaw_joint: {hold_position_rad: 0.0, hold_stiffness: 20.0, hold_damping: 1.0, stop_damping: 3.0}
+    right_elbow_joint: {hold_position_rad: -1.2, hold_stiffness: 50.0, hold_damping: 1.0, stop_damping: 3.0}
+    right_wrist_yaw_joint: {hold_position_rad: 0.0, hold_stiffness: 50.0, hold_damping: 1.0, stop_damping: 3.0}
+    right_wrist_pitch_joint: {hold_position_rad: 0.0, hold_stiffness: 20.0, hold_damping: 1.0, stop_damping: 1.0}
+    right_wrist_roll_joint: {hold_position_rad: 0.0, hold_stiffness: 20.0, hold_damping: 1.0, stop_damping: 1.0}
+  head:
+    head_yaw_joint: {hold_position_rad: 0.0, hold_stiffness: 3.4, hold_damping: 0.114, stop_damping: 0.01}
+    head_pitch_joint: {hold_position_rad: 0.0, hold_stiffness: 10.0, hold_damping: 0.8, stop_damping: 0.5}

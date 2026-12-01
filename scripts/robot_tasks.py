@@ -200,7 +200,12 @@ def push(host, scope):
     if scope == "工作区":
         target = REMOTE_ROOT
         options = ["--relative", "--delete", *(f"--exclude={pattern}" for pattern in WORKSPACE_EXCLUDES)]
-        sources = [f"{WORKSPACE}/overlay/./src/", f"{WORKSPACE}/./scripts/", f"{WORKSPACE}/./docker/"]
+        sources = [
+            f"{WORKSPACE}/overlay/./src/",
+            f"{WORKSPACE}/./scripts/",
+            f"{WORKSPACE}/./docker/",
+            f"{WORKSPACE}/./deploy/deploy_real/",
+        ]
     else:
         target = f"{REMOTE_ROOT}/data/trajectories"
         options = ["--checksum"]
