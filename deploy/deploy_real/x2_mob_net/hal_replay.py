@@ -103,7 +103,13 @@ def read_frame(stream, message, receive_ns, max_gap_ns):
     else:
         stream.last_seen_source_ns = source_ns
         values = frame_values(stream, message)
-        if values is not None and all(math.isfinite(value) for value in values):
+        if values is None:
+            error = "unexpected_joint_names"
+        elif not all(math.isfinite(value) for value in values):
+            error = "nonfinite_payload"
+        elif stream.message_type == "sensor_msgs/msg/Imu" and not any(values[:4]):
+            error = "zero_orientation_quaternion"
+        else:
             sequence = getattr(header, "sequence", None)
             meas_ns = stamp_ns(header.meas_stamp) if stream.names else None
             if stream.times and source_ns - stream.times[-1] > max_gap_ns:
@@ -111,13 +117,15 @@ def read_frame(stream, message, receive_ns, max_gap_ns):
             stream.times.append(source_ns)
             stream.frames.append(Frame(receive_ns, meas_ns, sequence, header.frame_id, stream.continuity, values))
             return
-        error = "unexpected_joint_names" if values is None else "nonfinite_payload"
         stream.counts[error] += 1
     stream.continuity += 1
 
 
-def read_mcap(source, streams, max_gap_ns):
-    """只读解码选定话题并填充各组数据，返回 MCAP 中其他话题名。"""
+def read_mcap(source, streams, max_gap_ns, *, reader="ros"):
+    """使用指定 reader 解码选定话题并填充各组数据，返回 MCAP 中其他话题名。"""
+    if reader == "embedded":
+        return read_embedded_mcap(source, streams, max_gap_ns)
+
     from rclpy.serialization import deserialize_message
     from rosbag2_py import ConverterOptions, SequentialReader, StorageFilter, StorageOptions
     from rosidl_runtime_py.utilities import get_message
@@ -140,6 +148,28 @@ def read_mcap(source, streams, max_gap_ns):
             stream, message_class = selected[topic]
             read_frame(stream, deserialize_message(data, message_class), receive_ns, max_gap_ns)
     return sorted(metadata.keys() - selected.keys())
+
+
+def read_embedded_mcap(source, streams, max_gap_ns):
+    """按嵌入的 ROS 2 消息定义读取选定话题，保留解码异常和断点。"""
+    from embedded_mcap import iter_messages
+
+    selected = {stream.topic: stream for stream in streams.values()}
+    ignored = set()
+    for topic, kind, receive_ns, message, error in iter_messages(source, selected):
+        stream = selected.get(topic)
+        if stream is None:
+            ignored.add(topic)
+            continue
+        stream.registered = True
+        if kind and kind != stream.message_type:
+            raise ValueError(f"{topic} 消息类型为 {kind}，期望 {stream.message_type}")
+        if error is not None:
+            stream.counts.update(("read", "decode_error"))
+            stream.continuity += 1
+            continue
+        read_frame(stream, message, receive_ns, max_gap_ns)
+    return sorted(ignored)
 
 
 def stream_summary(stream, max_gap_ns):
@@ -233,12 +263,12 @@ def export_alignment(path, streams, max_age_ns):
     return segments, pairs
 
 
-def replay(source, output, joint_config, max_age_ns, max_gap_ns):
-    """生成对齐 CSV 和时序报告，保留原始 MCAP 文件和录制目录。"""
+def replay(source, output, joint_config, max_age_ns, max_gap_ns, *, reader="ros"):
+    """用指定 reader 生成对齐 CSV 和时序报告，保留原始 MCAP 和录制目录。"""
     if output.exists() or (source.is_dir() and output.is_relative_to(source)):
         raise ValueError("输出须为录制目录之外的新目录")
     streams = stream_specs(joint_config)
-    ignored = read_mcap(source, streams, max_gap_ns)
+    ignored = read_mcap(source, streams, max_gap_ns, reader=reader)
     output.mkdir(parents=True)
     segments, pairs = export_alignment(output / "aligned.csv", streams, max_age_ns)
     report = {
@@ -272,6 +302,8 @@ def main():
     parser.add_argument("--joint-config", type=Path, default=CONFIG, help="交付模型 HAL 关节分组配置")
     parser.add_argument("--max-age-ms", type=float, default=15, help="配对允许的最大源时间差，默认 15 ms")
     parser.add_argument("--max-gap-ms", type=float, default=10, help="连续片段允许的最大组内间隔，默认 10 ms")
+    parser.add_argument("--reader", choices=("ros", "embedded"), default="ros",
+                        help="使用已安装 ROS 消息或 MCAP 内嵌定义解码")
     args = parser.parse_args()
     thresholds = (args.max_age_ms * 1e6, args.max_gap_ms * 1e6)
     if any(not math.isfinite(value) or value < 1 for value in thresholds):
@@ -279,8 +311,8 @@ def main():
     max_age_ns, max_gap_ns = map(round, thresholds)
     try:
         report = replay(args.mcap.resolve(), args.out.resolve(), args.joint_config.resolve(),
-                        max_age_ns, max_gap_ns)
-    except (OSError, RuntimeError, ValueError) as error:
+                        max_age_ns, max_gap_ns, reader=args.reader)
+    except (ImportError, KeyError, OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print(f"对齐 {report['aligned_rows']} 行，完整关节状态 {report['complete_state_rows']} 行，输出到 {args.out}")
 

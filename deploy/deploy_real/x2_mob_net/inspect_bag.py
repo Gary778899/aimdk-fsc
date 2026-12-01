@@ -206,18 +206,12 @@ def locate(source):
     return bag, metadata, session_path if session else None, sorted(set(expected))
 
 
-def inspect(source, required):
-    """顺序扫描 source 并返回质量报告，required 为要求出现的原始话题。"""
+def scan_ros(bag, stats):
+    """用 ROS 消息类型解码 bag，将计数、时间和解码错误写入 stats。"""
     from rclpy.serialization import deserialize_message
     from rosbag2_py import ConverterOptions, SequentialReader, StorageOptions
     from rosidl_runtime_py.utilities import get_message
 
-    bag, metadata, session_path, expected = locate(source)
-    declared = {} if metadata is None else {
-        item["topic_metadata"]["name"]: (item["topic_metadata"]["type"], item["message_count"])
-        for item in metadata["topics_with_message_count"]
-    }
-    stats = {name: TopicStats(kind) for name, (kind, _) in declared.items()}
     reader = SequentialReader()
     reader.open(StorageOptions(uri=str(bag), storage_id="mcap"), ConverterOptions("cdr", "cdr"))
     message_classes = {}
@@ -251,6 +245,35 @@ def inspect(source, required):
         if hasattr(reader, "close"):
             reader.close()
 
+
+def scan_embedded(bag, stats):
+    """按 MCAP 内嵌定义解码 bag，将计数、时间和解码错误写入 stats。"""
+    from embedded_mcap import iter_messages
+
+    for topic, kind, receive_ns, message, error in iter_messages(bag):
+        if topic not in stats:
+            stats[topic] = TopicStats(kind)
+        stream = stats[topic]
+        stream.receive.add(receive_ns)
+        if error is not None:
+            stream.decode_errors += 1
+            if stream.decode_error is None:
+                stream.decode_error = error
+        else:
+            stream.add_message(message, receive_ns)
+
+
+def inspect(source, required, *, reader="ros"):
+    """用指定 reader 顺序扫描 source，返回含 required 话题覆盖情况的质量报告。"""
+    bag, metadata, session_path, expected = locate(source)
+    declared = {} if metadata is None else {
+        item["topic_metadata"]["name"]: (item["topic_metadata"]["type"], item["message_count"])
+        for item in metadata["topics_with_message_count"]
+    }
+    stats = {name: TopicStats(kind) for name, (kind, _) in declared.items()}
+    scan = scan_embedded if reader == "embedded" else scan_ros
+    scan(bag, stats)
+
     topics = {name: stream.report() for name, stream in sorted(stats.items())}
     populated = {name for name, stream in stats.items() if stream.receive.count}
     message_count = sum(stream.receive.count for stream in stats.values())
@@ -278,9 +301,11 @@ def main():
     parser.add_argument("source", type=Path, help="会话目录、bag 目录或独立的 .mcap 文件")
     parser.add_argument("--output", "-o", type=Path, help="新报告 JSON 路径，默认打印到终端")
     parser.add_argument("--require-topic", action="append", default=[], help="要求至少一条原始消息，可重复")
+    parser.add_argument("--reader", choices=("ros", "embedded"), default="ros",
+                        help="使用已安装 ROS 消息或 MCAP 内嵌定义解码")
     args = parser.parse_args()
     try:
-        report = inspect(args.source.resolve(), args.require_topic)
+        report = inspect(args.source.resolve(), args.require_topic, reader=args.reader)
         content = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
         if args.output is None:
             print(content, end="")

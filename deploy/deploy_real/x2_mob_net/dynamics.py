@@ -8,6 +8,7 @@ import numpy as np
 
 NQ, NV = 38, 37
 H = 1e-5
+MODEL = Path(__file__).resolve().parent / "models" / "x2_dynamics.xml"
 RIGHT_ARM = (
     "right_shoulder_pitch_joint",
     "right_shoulder_roll_joint",
@@ -22,10 +23,10 @@ RIGHT_ARM = (
 class Dynamics:
     """从浮动基座和全身关节状态求右臂七轴动力学量，每个实例复用一份计算缓存。"""
 
-    def __init__(self):
-        """加载随包分发的 X2 MJCF，读取关节顺序和右臂广义速度索引。"""
-        model_path = Path(__file__).resolve().parent / "models" / "x2_dynamics.xml"
-        self.model = mujoco.MjModel.from_xml_path(str(model_path))
+    def __init__(self, model_xml=None):
+        """加载随包 MJCF 或包含固定工具的 model_xml 文本，读取关节顺序和右臂速度索引。"""
+        self.model = (mujoco.MjModel.from_xml_path(str(MODEL)) if model_xml is None
+                      else mujoco.MjModel.from_xml_string(model_xml))
         self._data = mujoco.MjData(self.model)
         self.joint_names = tuple(
             self.model.joint(index).name for index in range(1, self.model.njnt)

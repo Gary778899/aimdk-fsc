@@ -4,7 +4,7 @@
 
 隔离仿真节点另有每 2 ms 更新的双臂 Pinocchio 重力前馈和软件 PD 力矩控制。 [浮动基座站立与双臂力矩实验](experiments/mc_stand/x2-hal-stand-arm-torque.md)
 
-右臂 MOB-Net 的采集、MCAP 回放和算法自检源码位于独立目录。 [采集与自检说明](experiments/x2_mob_net/README.md)
+右臂 MOB-Net 的采集、MCAP 回放和算法自检通过工作区推送同步到 PC2。 [板端自检、录制与离线复算](deploy_real/x2_mob_net/README.md#建议的实机测试顺序)
 
 ## 实机只读推理资产
 
