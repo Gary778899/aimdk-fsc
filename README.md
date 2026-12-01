@@ -39,13 +39,14 @@ data/、log/、exports/
 
 修改代码并完成静态检查后，选择 **推送 → 工作区**。预览列出待同步与待删除内容。
 工作区和轨迹推送都会先检查远端目标目录。目录缺失时，核对预览后确认创建并推送。
+同一次推送的目录检查、预览和传输共用一条 SSH 连接，使用密码登录时在连接建立时输入一次。
 远端项目目录为 `/home/agi/aimdk-fsc/`，连接地址在 [robot_tasks.py](scripts/robot_tasks.py) 中维护。
 
 工作区推送使用 rsync `--relative` 的 `/./` 分界，将本地 `overlay/src/` 映射到
 机器人 `aimdk-fsc/src/`，将根目录 `scripts/`、`docker/` 映射到同名目录。
 只有这三个目录参与同步；厂商副本、`realsense_ws/`、本地研究文档和数据不会被推送。
 沿用 `--delete`，只清理上述目标目录中本地已不存在且未被排除规则保护的内容。
-保留现有数据、日志、构建产物等排除规则，以及对 `src/locomotion_wrapper/` 的排除，
+排除 `docker/vendor/`、数据、日志、构建产物和 `src/locomotion_wrapper/` 等，
 不使用 `--delete-excluded`。受保护的旧安装产物不会因推送自动清理。
 
 ### 2. 容器内构建与验证
@@ -115,7 +116,8 @@ ros2 run aimdk_functions upper_body_control --help
 本地布局下，构建脚本可识别 `overlay/src/` 并定位自研工作区；
 本地电脑仍仅用于编辑和静态检查，不执行依赖机器人环境的构建。
 
-首次部署 RealSense 驱动时，在机器人开发容器内从已同步的归档恢复源码：
+首次部署 RealSense 驱动时，先单独上传归档到机器人项目的 `docker/vendor/`，
+再在机器人开发容器内恢复源码：
 
 ```bash
 cd /home/agi/aimdk-fsc

@@ -4,7 +4,9 @@
 import shlex
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -24,6 +26,7 @@ WORKSPACE_EXCLUDES = (
     "install/",
     "exports/",
     "/data/",
+    "/docker/vendor/",
     "/realsense_ws/",
     "log/",
     "/docs/",
@@ -63,8 +66,8 @@ def confirm(prompt):
     return input(f"{prompt} [y/N]：").strip().lower() in ("y", "yes")
 
 
-def remote_directory_exists(host, path):
-    """在主机上检查目录路径。存在返回 True，缺失返回 False，其他错误抛出子进程异常。"""
+def remote_directory_exists(host, path, *, ssh_options=()):
+    """在主机上用指定 SSH 选项检查目录。存在返回 True，缺失返回 False，其他错误抛出子进程异常。"""
     quoted_path = shlex.quote(path)
     command = (
         f"if [ -d {quoted_path} ]; then exit 0; "
@@ -72,7 +75,7 @@ def remote_directory_exists(host, path):
         f"printf '路径不是目录：%s\\n' {quoted_path} >&2; exit 1; "
         "else exit 3; fi"
     )
-    result = subprocess.run(["ssh", "-n", "--", host, command])
+    result = subprocess.run(["ssh", *ssh_options, "-n", "--", host, command])
     if result.returncode == 3:
         return False
     result.check_returncode()
@@ -155,6 +158,29 @@ def download(host, scope):
     return None
 
 
+@contextmanager
+def push_ssh(host):
+    """为所选主机建立一次推送专用的 SSH 主连接，提供复用选项并在退出时关闭连接。
+
+    主连接建立失败时抛出子进程异常。
+    """
+    # Unix socket 路径有长度限制，使用短路径。
+    with TemporaryDirectory(prefix="aimdk-ssh-", dir="/tmp") as directory:
+        socket = str(Path(directory) / "control")
+        subprocess.run(
+            ["ssh", "-S", socket, "-o", "ControlPersist=no", "-MNf", "--", host],
+            check=True,
+        )
+        try:
+            yield ["-S", socket, "-o", "ControlMaster=no", "-o", "BatchMode=yes"]
+        finally:
+            subprocess.run(
+                ["ssh", "-S", socket, "-O", "exit", "--", host],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+
 def push(host, scope):
     """检查所选推送目标，预览后确认建目录和推送。返回退出码，取消时返回 None。"""
     if scope == "工作区":
@@ -166,19 +192,24 @@ def push(host, scope):
         options = ["--checksum"]
         sources = [f"{WORKSPACE}/data/trajectories/"]
 
-    exists = remote_directory_exists(host, target)
-    args = [*options, "--", *sources, f"{host}:{target}/"]
-    print(f"\n推送预览（只读）    目标 {host}:{target}/", flush=True)
-    if not exists:
-        print("目标目录不存在，预览按空目录显示。", flush=True)
-    run_rsync(args, preview=True)
+    with push_ssh(host) as ssh_options:
+        exists = remote_directory_exists(host, target, ssh_options=ssh_options)
+        remote_shell = shlex.join(["ssh", *ssh_options])
+        args = ["-e", remote_shell, *options, "--", *sources, f"{host}:{target}/"]
+        print(f"\n推送预览（只读）    目标 {host}:{target}/", flush=True)
+        if not exists:
+            print("目标目录不存在，预览按空目录显示。", flush=True)
+        run_rsync(args, preview=True)
 
-    prompt = "是否推送？" if exists else "是否创建该目录并推送？"
-    if not confirm(prompt):
-        return None
-    if not exists:
-        subprocess.run(["ssh", "-n", "--", host, f"mkdir -p -- {shlex.quote(target)}"], check=True)
-    run_rsync(args, preview=False)
+        prompt = "是否推送？" if exists else "是否创建该目录并推送？"
+        if not confirm(prompt):
+            return None
+        if not exists:
+            subprocess.run(
+                ["ssh", *ssh_options, "-n", "--", host, f"mkdir -p -- {shlex.quote(target)}"],
+                check=True,
+            )
+        run_rsync(args, preview=False)
     print("推送完成。")
     return 0
 
