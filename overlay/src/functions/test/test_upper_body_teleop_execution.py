@@ -15,10 +15,12 @@ from aimdk_functions.upper_body_online_core import OnlineTargetStore
 from aimdk_functions.upper_body_teleop_execution import UpperBodyTeleopExecutor, approach_joints
 
 
-def message(node, target, sequence):
-    """构造无需ROS消息库的发送记录替身，保留递增序号。"""
+def message(node, target, sequence, *, no_claws=False):
+    """以消息替身返回序号、固定时间戳和实际发送的手部字段。"""
+    hand_pos = [0., 0.] if no_claws else list(target.hand_openings)
     return SimpleNamespace(header=SimpleNamespace(
-        sequence=sequence, stamp=SimpleNamespace(sec=100, nanosec=0)))
+        sequence=sequence, stamp=SimpleNamespace(sec=100, nanosec=0)),
+        hand_sub_mode=1 if hand_pos else 0, hand_pos=hand_pos)
 
 
 class OnlineExecutionTests(unittest.TestCase):
@@ -26,7 +28,8 @@ class OnlineExecutionTests(unittest.TestCase):
 
     def setUp(self):
         """使用限位中点的完整HAL目标，不加载ROS节点或硬件。"""
-        self.options = SimpleNamespace(input_timeout=.5, compensation_duration=5., joint_speed_deg_s=30.)
+        self.options = SimpleNamespace(input_timeout=.5, compensation_duration=5., joint_speed_deg_s=30.,
+                                       no_claws=False)
         self.log = Mock(timing=None)
         with patch('aimdk_functions.upper_body_teleop_execution.UpperBodyExecutor.__init__',
                    return_value=None):

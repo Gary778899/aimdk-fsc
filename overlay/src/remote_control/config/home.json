@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "robot_model": "x2-ultra",
+  "urdf_version": "v1.3.0",
+  "recorded_at_utc": "2026-11-05T11:27:25.755368+00:00",
+  "arm_unit": "rad",
+  "arm_positions": {
+    "left_shoulder_pitch_joint": 0.40000000596046453,
+    "left_shoulder_roll_joint": -2.2393325222115357e-17,
+    "left_shoulder_yaw_joint": 3.278653518167433e-17,
+    "left_elbow_joint": -1.2000000476837158,
+    "left_wrist_yaw_joint": -4.7079049501646063e-17,
+    "left_wrist_pitch_joint": -1.6892493794434236e-17,
+    "left_wrist_roll_joint": -3.0317384547348526e-17,
+    "right_shoulder_pitch_joint": 0.40000000596046453,
+    "right_shoulder_roll_joint": -1.1212624919507847e-18,
+    "right_shoulder_yaw_joint": 1.529889887830306e-17,
+    "right_elbow_joint": -1.200000047683716,
+    "right_wrist_yaw_joint": 5.738727160825591e-17,
+    "right_wrist_pitch_joint": 1.1688347660770977e-16,
+    "right_wrist_roll_joint": 3.448529433558914e-17
+  },
+  "hand_openings": {
+    "left": 0.0,
+    "right": 0.003921568859368563
+  },
+  "recording": {
+    "mode": {
+      "header": {
+        "stamp_s": 1793878045.7469184,
+        "meas_stamp_s": 0.0,
+        "sequence": 27429
+      },
+      "body": 1,
+      "action": "UPPERBODY_REMOTE_SPLIT",
+      "action_status": 100,
+      "fsm_raw": 4
+    },
+    "arm_source": "/aima/hal/joint/arm/command",
+    "hand_source": "/aima/hal/joint/hand/state",
+    "source_stamp_s": {
+      "arm": 1793878045.7305114,
+      "hand": 1793878045.7298615,
+      "mc": 1793878045.7469184,
+      "arm_command": 1793878045.7305057
+    },
+    "received_monotonic_s": {
+      "arm": 2797.174906449,
+      "hand": 2797.175779343,
+      "mc": 2797.177689093,
+      "arm_command": 2797.173623714
+    },
+    "actual_arm_rad": [
+      0.3881874084472656,
+      -0.03365135192871094,
+      -0.014093399047851562,
+      -1.1568927764892578,
+      -0.0010547637939453125,
+      -0.00286102294921875,
+      0.00247955322265625,
+      0.3935565948486328,
+      0.03000783920288086,
+      0.02003765106201172,
+      -1.153249740600586,
+      -0.0004792213439941406,
+      0.00820159912109375,
+      -0.00438690185546875
+    ],
+    "log_path": "/home/agi/aimdk-fsc/log/upper_body_1793878044940850136_dceef502.jsonl"
+  }
+}

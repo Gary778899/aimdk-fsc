@@ -33,10 +33,14 @@ class CapturedTarget:
     def __post_init__(self):
         """校验完整采样并固定元组；不裁剪任何关节，夹爪须处于 0..1。"""
         object.__setattr__(self, 'arm_rad', finite_positions(self.arm_rad, 14, '采样关节'))
+        object.__setattr__(self, 'hand_openings', self._checked_hand_openings())
+
+    def _checked_hand_openings(self):
+        """返回左右合法夹爪开度元组；缺少任一侧或开度非法时抛出 ControlFailure。"""
         hands = finite_positions(self.hand_openings, 2, '采样夹爪')
         if not all(0 <= value <= 1 for value in hands):
             raise ControlFailure('采样夹爪开度须处于 0..1')
-        object.__setattr__(self, 'hand_openings', hands)
+        return hands
 
     def for_arm(self, side, candidate_rad):
         """以单臂7关节候选构造完整目标；检查所选臂起点及目标范围，其余原样保持。
@@ -56,7 +60,15 @@ class CapturedTarget:
                                      f'执行范围=[{lower}, {upper}] rad')
         complete = list(self.arm_rad)
         complete[offset:offset + 7] = candidate
-        return CapturedTarget(tuple(complete), self.hand_openings)
+        return type(self)(tuple(complete), self.hand_openings)
+
+
+class TeleopTarget(CapturedTarget):
+    """遥操完整关节目标，夹爪开度为空或含模式1所需的左右两个值。"""
+
+    def _checked_hand_openings(self):
+        """返回空元组或经过范围校验的双侧开度；空元组表示无手部目标。"""
+        return () if self.hand_openings == () else super()._checked_hand_openings()
 
 
 # 沿用既有单次关节增量实验的10°幅度上限，逐关节检查，不解释为厂商额定范围。

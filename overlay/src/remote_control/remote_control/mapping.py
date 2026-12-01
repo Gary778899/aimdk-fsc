@@ -185,24 +185,28 @@ class Session:
             raise InputUnavailable(reason)
 
     def propose(self, frame, robot_tcp_poses, hand_openings, *, hold_motion=False):
-        """映射一帧并返回候选，robot_tcp_poses为两侧参考Pose，hand_openings为保持开度。
+        """映射一帧并返回候选，robot_tcp_poses为两侧参考Pose，hand_openings为左右保持开度或空序列。
 
         初次或Grip上升沿使用传入机器人参考；调用方可按侧选择实际FK或最后已接受目标FK。
         hold_motion为True时仅更新Grip参考和保持状态，双侧位姿与夹爪保持已接受值。
         任一输入异常抛出ValueError，提交前不修改参考和保持目标。
         """
         self.observe_input(frame)
-        if len(hand_openings) != 2:
-            raise ValueError('hand_openings须包含左右两侧开度')
+        if len(hand_openings) not in (0, 2):
+            raise ValueError('hand_openings须为空或包含左右两侧开度')
+        control_hands = len(hand_openings) == 2
         basis = np.asarray(self.config.basis)
         goals, states, openings, report = {}, [], [], {}
         for index, side in enumerate(SIDES):
             robot_pose = robot_tcp_poses[side]
             if not isinstance(robot_pose, Pose):
                 raise ValueError(f'{side}机器人参考须为Pose')
-            fallback_opening = finite(hand_openings[index], f'{side}夹爪', 0., 1.)
-            controller = getattr(frame, side)
             state = self._states[index]
+            opening = None
+            if control_hands:
+                fallback = finite(hand_openings[index], f'{side}夹爪', 0., 1.)
+                opening = state.opening if state.opening is not None else fallback
+            controller = getattr(frame, side)
             pressed = controller.grip >= self.config.grip_threshold
             if not pressed:
                 self._blocked[index] = False
@@ -210,7 +214,6 @@ class Session:
                     self._grip_generation[index] += 1
             self._observed_pressed[index] = pressed
             active = pressed and not self._blocked[index]
-            opening = state.opening if state.opening is not None else fallback_opening
             pose = robot_pose if hold_motion else (state.held_pose or robot_pose)
             reference, robot_reference = state.controller_reference, state.robot_reference
             mapping_basis, head_yaw = state.mapping_basis, state.head_yaw_rad
@@ -253,7 +256,7 @@ class Session:
                                        - np.asarray(robot_reference.position_m))
                     tcp_rotation = (np.asarray(pose.rotation_matrix)
                                     @ np.asarray(robot_reference.rotation_matrix).T)
-                if self.config.gripper_mode == 'trigger' and not hold_motion:
+                if control_hands and self.config.gripper_mode == 'trigger' and not hold_motion:
                     zero, one = self.config.trigger_openings
                     opening = zero + controller.trigger * (one - zero)
             report[side] = dict(
@@ -272,7 +275,8 @@ class Session:
                 tcp_rotation_matrix=tcp_rotation.tolist() if active else None,
                 target_pose=pose.to_dict(), hand_opening=opening)
             goals[side] = TCPGoal(pose, active)
-            openings.append(opening)
+            if control_hands:
+                openings.append(opening)
             states.append(_SideState(reference if active else None,
                                      robot_reference if active else None,
                                      pose, opening, active, self._grip_generation[index],
@@ -296,15 +300,16 @@ class Session:
         self.validate_commit(proposal)
         self._states = (proposal.states if accepted_target is None else tuple(
             replace(state, held_pose=getattr(accepted_target, side).pose,
-                    opening=accepted_target.hand_openings[index])
+                    opening=accepted_target.hand_openings[index] if accepted_target.hand_openings else None)
             for index, (side, state) in enumerate(zip(SIDES, proposal.states))))
         self._pending = None
         self._revision += 1
         return proposal.target if accepted_target is None else accepted_target
 
     def hold(self, poses, hand_openings):
-        """用执行侧当前位姿及开度更新保持目标，延续Grip参考；调用前须完成候选提交或拒绝。"""
-        self._states = tuple(replace(state, held_pose=poses[side], opening=hand_openings[index])
+        """以执行侧当前位姿及可选开度更新保持目标；调用前须完成候选提交或拒绝。"""
+        self._states = tuple(replace(state, held_pose=poses[side],
+                                     opening=hand_openings[index] if len(hand_openings) else None)
                              for index, (side, state) in enumerate(zip(SIDES, self._states)))
         self._revision += 1
 

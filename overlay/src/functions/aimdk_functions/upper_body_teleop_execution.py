@@ -6,7 +6,6 @@ import threading
 import time
 
 from .dual_arm_control_core import ControlFailure, interpolate
-from .upper_body_cartesian_core import CapturedTarget
 from .upper_body_execution import ARM_TRACKING_TOLERANCE, UpperBodyExecutor, check_publish_gap
 from .upper_body_ros import build_upper_body_command
 
@@ -21,7 +20,7 @@ def approach_joints(previous, goal, elapsed, speed_rad_s):
     scale = 1. if largest == 0. else min(1., speed_rad_s * max(0., elapsed) / largest)
     joints = (goal.arm_rad if scale == 1. else tuple(
         a + scale * change for a, change in zip(previous.arm_rad, delta)))
-    return CapturedTarget(joints, goal.hand_openings), scale
+    return replace(goal, arm_rad=joints), scale
 
 
 class UpperBodyTeleopExecutor(UpperBodyExecutor):
@@ -29,7 +28,7 @@ class UpperBodyTeleopExecutor(UpperBodyExecutor):
 
     def __init__(self, rclpy, node, options, diagnostics):
         """初始化发布状态和输入时间；ROS线程在模式查询及初始采样完成后启动。"""
-        super().__init__(rclpy, node, options, diagnostics)
+        super().__init__(rclpy, node, options, diagnostics, optional_claws=True)
         self.timing = getattr(diagnostics, 'timing', None)
         self.command_lock = threading.RLock()
         self.online_store = None
@@ -163,7 +162,7 @@ class UpperBodyTeleopExecutor(UpperBodyExecutor):
             offset = 0 if side == 'left' else 7
             positions[offset:offset+7] = target.arm_rad[offset:offset+7]
             reports[side] = report
-        target = CapturedTarget(tuple(positions), ideal.hand_openings)
+        target = replace(ideal, arm_rad=tuple(positions))
         return target, dict(arms=reports, ideal_arm_rad=list(ideal.arm_rad), sent_arm_rad=list(target.arm_rad),
                             engagement='quintic_per_side_first_grip_no_reset_on_regrip')
 
@@ -194,7 +193,8 @@ class UpperBodyTeleopExecutor(UpperBodyExecutor):
                 tracking_error = [a-b for a, b in zip(actual, target.arm_rad)]
                 previous_error = (None if previous_target is None else
                                   [a-b for a, b in zip(actual, previous_target.arm_rad)])
-                msg = build_upper_body_command(self.node, target, self.sequence % (2 ** 32))
+                msg = build_upper_body_command(self.node, target, self.sequence % (2 ** 32),
+                                               no_claws=self.options.no_claws)
                 sent_at = time.monotonic()
                 self.check_input_timeout(sent_at)
                 if timing is not None:
@@ -213,7 +213,8 @@ class UpperBodyTeleopExecutor(UpperBodyExecutor):
                     accepted_monotonic_s=value.accepted_monotonic_s,
                     arm_rad=list(target.arm_rad), ideal_arm_rad=list(ideal.arm_rad),
                     ik_goal_arm_rad=list(goal.arm_rad), joint_approach=approach,
-                    hand_openings=list(target.hand_openings), compensation=details,
+                    hand_openings=list(target.hand_openings), hand_sub_mode=msg.hand_sub_mode,
+                    hand_pos=list(msg.hand_pos), compensation=details,
                     command_stamp_ns=command_stamp_ns,
                     command_stamp_s=command_stamp_ns / 1_000_000_000,
                     publish_begin_monotonic_ns=publish_begin_ns,

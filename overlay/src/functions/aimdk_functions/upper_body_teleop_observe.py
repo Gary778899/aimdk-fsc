@@ -1,7 +1,7 @@
 """PICO持续接收、20Hz最新位姿IK与Grip边沿；显式execute开启50Hz发布。"""
 
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import hashlib
 from itertools import chain
 import math
@@ -15,7 +15,6 @@ from remote_control.recording import Recorder, XRLog, finish_sdk_recording
 from remote_control.sdk import SDKSource
 
 from .dual_arm_control_core import ARM_NAMES
-from .upper_body_cartesian_core import CapturedTarget
 from .upper_body_control_core import ArmCompensationGroup
 from .upper_body_diagnostics import UpperBodyLog, code_manifest, log_directory
 from .upper_body_execution import UpperBodyExecutor
@@ -40,6 +39,8 @@ def parser():
     result.add_argument('--publish-xr-raw', action='store_true', help='发布原始SDK事件供MCAP采集')
     result.add_argument('--session-id', help='写入XR和控制日志的采集会话编号')
     result.add_argument('--load-description', required=True, help='实际姿态、工具和负载说明')
+    result.add_argument('--no-claws', action='store_true',
+                        help='确认双侧均未安装夹爪，执行消息用模式1及两个零开度')
     result.add_argument('--input-timeout', type=float,
                         help='输入时限秒数；只读默认不设，execute默认0.5，首次Grip前持续等待')
     result.add_argument('--feedback-timeout', type=float, default=.5, help='沿用反馈时限0.2..1秒')
@@ -68,7 +69,7 @@ def command_reference(frame, values, solver, config, diagnostics):
     每侧首次Grip取HAL位置命令，同会话重按沿用理想目标；命令参考随IK候选提交。
     实际关节只记录偏差，夹爪沿用已接受开度，启动值取实际反馈。
     """
-    command = CapturedTarget(values['arm_command'].positions, values['hand'].positions)
+    command = replace(solver.accepted, arm_rad=values['arm_command'].positions)
     rebase_sides = tuple(side for side in ('left', 'right')
                          if side not in solver.command_reference_sides
                          and getattr(frame, side).grip >= config.grip_threshold)
@@ -178,8 +179,8 @@ def main(args=None):
                               error_type=type(error).__name__, message=str(error))
                 print(f'XR原始话题创建失败：{error}', file=sys.stderr)
         recorder = Recorder(xr_log, options.device_id, input_config, on_raw=raw_publisher)
-        port_class = UpperBodyTeleopExecutor if options.execute else UpperBodyExecutor
-        port = port_class(rclpy, node, options, diagnostics)
+        port = (UpperBodyTeleopExecutor(rclpy, node, options, diagnostics) if options.execute
+                else UpperBodyExecutor(rclpy, node, options, diagnostics, optional_claws=True))
         if options.execute:
             from aimdk_msgs.srv import GetMcAction
 
@@ -198,7 +199,21 @@ def main(args=None):
                       for side, calculator in port.compensation.calculators.items()})
             print(f'双臂补偿默认开启，空载；每侧首次Grip后{options.compensation_duration:g}秒从零引入。', flush=True)
         values = port.capture(refreshed_after=time.monotonic())
+        if not options.no_claws:
+            port.feedback.freeze_teleop_claws()
         captured = port.capture_target(values)
+        hand = values.get('hand')
+        claw_sides = [item['side'] for item in hand.data['hands']] if hand is not None else []
+        diagnostics.record('teleop_hand_control', claw_feedback_sides=claw_sides,
+                           no_claws=options.no_claws,
+                           hand_sub_mode=1 if options.no_claws or captured.hand_openings else 0,
+                           initial_hand_openings=list(captured.hand_openings))
+        if options.no_claws:
+            print('已确认双侧无夹爪，Trigger 仅记录输入，执行消息手部字段固定为模式1及 [0.0, 0.0]。', flush=True)
+        elif captured.hand_openings:
+            print('已采样双侧夹爪，启用配置中的夹爪映射。', flush=True)
+        else:
+            print('遥操目标仅包含双臂，Trigger 不生成夹爪目标。', flush=True)
         if options.execute:
             port.start_background()
             # 先完成DDS匹配，首次Grip前定时器没有在线目标，不会发布。
@@ -244,6 +259,7 @@ def main(args=None):
         if not options.execute or first_frame is not None:
             solver = DualArmOnlineIK(captured, arms)
             diagnostics.record('snapshot', arm_names=list(ARM_NAMES),
+                                hand_openings=list(captured.hand_openings),
                                 streams={name: asdict(value) for name, value in values.items()})
             diagnostics.record('online_ik_config', **solver.describe())
             session = Session(mapping_config)

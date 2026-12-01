@@ -10,7 +10,7 @@ import sys
 import time
 
 from .dual_arm_control_core import ARM_NAMES, ControlFailure, decode_urs_mc, interpolate
-from .upper_body_cartesian_core import CapturedTarget
+from .upper_body_cartesian_core import CapturedTarget, TeleopTarget
 from .upper_body_control_core import validate_target
 from .upper_body_diagnostics import UpperBodyLog, code_manifest, log_directory
 from .upper_body_execution import UpperBodyExecutor
@@ -24,11 +24,14 @@ def parse_options(args):
     for operation, help_text in (('record', '记录当前位置为home，覆盖配置'),
                                  ('run', '读取home配置，只读预览或显式执行')):
         command = commands.add_parser(operation, help=help_text)
-        command.add_argument('--config', default='data/home.json',
-                             help='配置路径，默认当前工作目录下data/home.json')
+        default_config = ('data/home.json' if operation == 'record' else
+                          '/home/agi/aimdk-fsc/src/remote_control/config/home.json')
+        command.add_argument('--config', default=default_config,
+                             help=f'配置路径，默认 {default_config}')
         command.add_argument('--timeout', type=float, default=5., help='启动/服务/匹配等待1..10秒')
         command.add_argument('--feedback-timeout', type=float, default=.5, help='反馈时限0.2..1秒')
         command.add_argument('--log-dir', help='默认工作区log目录')
+        command.add_argument('--no-claws', action='store_true', help='声明双侧均未安装夹爪')
         if operation == 'run':
             command.add_argument('--execute', action='store_true', help='在URS/RUNNING下发布回位目标')
             command.add_argument('--duration', type=float, default=5., help='回位时长/秒，默认5，须大于0')
@@ -46,8 +49,11 @@ def parse_options(args):
     return options
 
 
-def load_home(path):
-    """读取v1配置，按完整关节名称重排并返回目标；格式不符抛出ControlFailure。"""
+def load_home(path, *, no_claws=False):
+    """读取 path 的 v1 配置，按完整关节名称重排并返回目标。
+
+    no_claws 为真时仅加载双臂位置。格式或目标无效时向调用方报错。
+    """
     document = json.loads(path.read_text(encoding='utf-8'))
     if (document['schema_version'] != 1 or document['robot_model'] != 'x2-ultra'
             or document['arm_unit'] != 'rad'):
@@ -55,9 +61,13 @@ def load_home(path):
     positions = document['arm_positions']
     if set(positions) != set(ARM_NAMES):
         raise ControlFailure('home配置须包含完整且仅有的14个双臂关节名称')
+    arm_rad = tuple(positions[name] for name in ARM_NAMES)
+    if no_claws:
+        return TeleopTarget(arm_rad, ())
     openings = document['hand_openings']
-    return CapturedTarget(tuple(positions[name] for name in ARM_NAMES),
-                          (openings['left'], openings['right']))
+    if not {'left', 'right'}.issubset(openings):
+        raise ControlFailure('带夹爪回位需要记录左右夹爪开度')
+    return CapturedTarget(arm_rad, (openings['left'], openings['right']))
 
 
 def save_home(path, captured, values, diagnostics):
@@ -70,7 +80,7 @@ def save_home(path, captured, values, diagnostics):
         recording=dict(
             mode=values['mc'].data,
             arm_source='/aima/hal/joint/arm/command',
-            hand_source='/aima/hal/joint/hand/state',
+            hand_source='/aima/hal/joint/hand/state' if captured.hand_openings else None,
             source_stamp_s={name: value.stamp for name, value in values.items()},
             received_monotonic_s={name: value.received for name, value in values.items()},
             actual_arm_rad=list(values['arm'].positions),
@@ -96,7 +106,7 @@ class HomeTrajectory:
             return self.captured
         if elapsed >= self.duration:
             return self.target
-        return CapturedTarget(
+        return type(self.captured)(
             interpolate(self.captured.arm_rad, self.target.arm_rad, elapsed, self.duration),
             interpolate(self.captured.hand_openings, self.target.hand_openings, elapsed, self.duration))
 
@@ -109,7 +119,7 @@ def main(args=None):
     initialized = False
     result, reason = 1, 'failed'
     try:
-        target = load_home(path) if options.operation == 'run' else None
+        target = load_home(path, no_claws=options.no_claws) if options.operation == 'run' else None
         diagnostics = UpperBodyLog(log_directory(options.log_dir), command='upper_body_home',
                                    options=vars(options), config=str(path), code_sha256=code_manifest())
         print(f'配置：{path}\n日志：{diagnostics.path}', flush=True)
@@ -121,7 +131,7 @@ def main(args=None):
         node = rclpy.create_node('upper_body_home')
         if node.get_parameter('use_sim_time').value:
             raise ControlFailure('本命令仅用于真机，不支持use_sim_time')
-        port = UpperBodyExecutor(rclpy, node, options, diagnostics)
+        port = UpperBodyExecutor(rclpy, node, options, diagnostics, optional_claws=options.no_claws)
         if options.operation == 'record':
             # 录制也要求URS/RUNNING，仍不创建运动发布器。
             port.feedback.streams['mc'].decoder = decode_urs_mc
@@ -153,14 +163,16 @@ def main(args=None):
             if options.execute:
                 port.check_start(port.capture(refreshed_after=time.monotonic()))
                 final = port.execute(captured, target, trajectory)
+                actual_hand_openings = () if options.no_claws else final['hand'].positions
                 diagnostics.record('home_result', actual_arm_rad=list(final['arm'].positions),
-                                   actual_hand_openings=list(final['hand'].positions),
+                                   actual_hand_openings=list(actual_hand_openings),
                                    target_arm_rad=list(target.arm_rad),
                                    target_hand_openings=list(target.hand_openings),
                                    hand_opening_check=False)
-                print('双臂通过既有±5°终点确认，已停止发布。\n'
-                      f'夹爪目标={target.hand_openings}；实测={final["hand"].positions}；'
-                      '夹爪到位未判定。', flush=True)
+                print('双臂通过既有±5°终点确认，已停止发布。', flush=True)
+                if target.hand_openings:
+                    print(f'夹爪目标={target.hand_openings}；实测={actual_hand_openings}；'
+                          '夹爪到位未判定。', flush=True)
             else:
                 print('只读预览完成；增加--execute执行回位。', flush=True)
         result, reason = 0, 'completed'

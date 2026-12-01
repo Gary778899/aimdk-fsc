@@ -71,7 +71,7 @@ timeout -k 2s 10s ros2 run py_examples get_mc_action
 
 在**终端 B**确认 XR Service 已监听，仅在端口未监听时启动服务。用 XRoboToolkit 连接机器人，开启 **Head、Controller 和 Send**，先松开两侧 Grip。 [PICO 与 XR Service](../remote_control/README.md#pico-与-xr-service)
 
-现场只读和执行都需要新鲜的机器人反馈、HAL 双臂位置命令及两侧有效 `CLAW` 反馈。单独核对 PICO 输入可用 `xr_watch`。 [只读输入检查](../remote_control/README.md#常驻输入测试)
+现场只读和执行都需要新鲜的机器人反馈和 HAL 双臂位置命令。启动时缺少一侧或两侧夹爪反馈时仅控制双臂。两侧均有有效 `CLAW` 反馈时启用夹爪控制，已采样到的 `CLAW` 反馈仍检查故障与时效。单独核对 PICO 输入可用 `xr_watch`。 [只读输入检查](../remote_control/README.md#常驻输入测试)
 
 在终端 B 定义本次遥操命令。将 `TestDevice` 和负载说明改为现场实际值。
 
@@ -96,7 +96,7 @@ teleop=(
 "${teleop[@]}" --execute
 ```
 
-执行默认开启位置偏置补偿，关闭补偿的对照可追加 `--no-compensation`。看到等待首次 Grip 的提示后，按住对应侧 Grip 接管，Trigger 控制该侧夹爪。松开 Grip 会停止该侧继续跟随手柄，保持当时的理想目标，程序继续发布保持命令。结束整次遥操时松开两侧 Grip，在终端 B 按 **Ctrl-C** 停发并等待日志收尾，再恢复 SD。 [URS 模式控制](#urs-模式控制)
+执行默认开启位置偏置补偿，关闭补偿的对照可追加 `--no-compensation`。看到等待首次 Grip 的提示后，按住对应侧 Grip 接管。启用夹爪控制时，Trigger 控制对应侧的夹爪。松开 Grip 会停止该侧继续跟随手柄，保持当时的理想目标，程序继续发布保持命令。结束整次遥操时松开两侧 Grip，在终端 B 按 **Ctrl-C** 停发并等待日志收尾，再恢复 SD。 [URS 模式控制](#urs-模式控制)
 
 每次启动会打印实际 XR 与 IK／控制日志路径。统计时将下列参数替换为本次打印的 IK 或控制日志。
 
@@ -230,10 +230,12 @@ ros2 run aimdk_functions upper_body_home run
 ros2 run aimdk_functions upper_body_home run --duration 5 --execute
 ```
 
-配置默认是**当前工作目录**下的`data/home.json`；可用`--config /绝对路径/home.json`
-选择其他文件。机器人工作区 `data/` 受现有同步排除保护，可在 **机器人：文件管理 → 下载 → 仅数据** 中输入 `all` 下载备份。
-避免将机器人录制配置写入受`rsync --delete`管理的源码目录。
+`run` 默认读取 `/home/agi/aimdk-fsc/src/remote_control/config/home.json`，该配置随工作区推送。
+`record` 默认写入当前工作目录下的 `data/home.json`。要预览或使用刚录制的姿态，在 `run` 后加 `--config data/home.json`。
+机器人工作区 `data/` 受现有同步排除保护，可在 **机器人：文件管理 → 下载 → 仅数据** 中输入 `all` 下载备份。
 日志沿用工作区`log/`，可用`--log-dir`指定。
+
+双侧均未安装夹爪时，`record` 和 `run` 都使用 `--no-claws`。录制保存双臂位置和空的 `hand_openings` 对象，回位读取双臂位置并沿用遥操的无夹爪命令格式。完整试次入口根据 `claws_installed` 传入该选项。
 
 JSON格式版本为`schema_version=1`，记录`robot_model=x2-ultra`、`urdf_version=v1.3.0`、
 `arm_unit=rad`；`arm_positions`按完整14关节名称保存位置，读取时按名称映射；
@@ -267,7 +269,7 @@ JSON格式版本为`schema_version=1`，记录`robot_model=x2-ultra`、`urdf_ver
 适用X2 Ultra / v1.3.0，入口为`upper_body_trajectory export/run`。
 当前仅完成本地文件、语法及离线导出/读回检查，机器人容器构建与执行待验证。
 
-轨迹保存在工作区根目录`data/trajectories/`，与`data/home.json`使用同一持久化约定。
+轨迹保存在工作区根目录`data/trajectories/`，与现场录制的`data/home.json`使用同一持久化约定。
 机器人路径为`/home/agi/aimdk-fsc/data/trajectories/`；`data/`受现有同步排除保护，
 本地导出的文件使用 **机器人：文件管理 → 推送 → 轨迹** 上传。
 备份时选择 **下载 → 仅数据** 并输入 `all`。
@@ -658,7 +660,7 @@ python3 -m unittest discover -s src/functions/test -p 'test_upper_body_*.py'
 实际手臂反馈继续参与故障、源时间与时效检查；记录HAL命令与实际位置差及源时间差。
 `mapping_reference`关联输入序号、各侧参考来源、参考关节及反馈序号；首次接管标记见`rebase_sides`。
 独立接收后，HAL参考在主线程处理Grip按下帧时采样；保留该帧原始接收时间及参考反馈时间供核对。
-夹爪初值取实际开度，接管期间按映射配置更新，松开后保持已接受开度。
+夹爪控制启用时，初值取实际开度，接管期间按映射配置更新，松开后保持已接受开度。遥操沿用 `gripper` 名义 TCP 作为运动参考点。
 只读观测保留理想IK目标；执行模式默认开启补偿，分别记录理想目标和实际发送目标。
 
 统计读回输入与结果关联、双侧残差及耗时P50/P95/P99/最大值；20ms计数仅用于观测计算负载。
@@ -669,6 +671,7 @@ python3 -m unittest discover -s src/functions/test -p 'test_upper_body_*.py'
 ### 遥操持续执行
 
 `upper_body_teleop_observe --execute`复用原生`/mc/upper_body_command`，不切换模式。
+确认双侧均未安装夹爪时，独立遥操可加 `--no-claws`，试次录制通过夹爪安装提示选择同一行为。执行消息发送完整 14 轴目标，手部字段固定为 `hand_sub_mode=1`、`hand_pos=[0.0, 0.0]`。Trigger 只记录输入，收到与声明冲突的手部反馈时按既有反馈异常路径中止。`command_published` 记录实际发送的手部字段。该编码在 URS 下的双臂执行效果待真机确认。
 位置偏置补偿默认开启，`--no-compensation`用于关闭对照。复用[既有补偿算法](#位置偏置补偿与负载)，
 刚度40 N·m/rad、偏置限幅±12°；本轮附加载荷固定0kg，对应gripper空载。
 开启时订阅骨盆IMU及具名腰反馈；只读模式不启用补偿计算或新增这两路订阅。

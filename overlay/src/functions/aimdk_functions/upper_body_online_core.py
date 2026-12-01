@@ -196,7 +196,7 @@ class DualArmOnlineIK:
                     raise ControlFailure(f'{side}命令参考SEW非有限')
                 reference_states[side] = ArmTrackingState(joints, sew, None)
             report['rebase_sides'] = list(rebase_sides)
-            candidate_target = CapturedTarget(baseline.arm_rad, frame.hand_openings)
+            candidate_target = type(baseline)(baseline.arm_rad, frame.hand_openings)
             states = []
             for index, side in enumerate(SIDES):
                 arm, previous = self.arms[side], reference_states[side]

@@ -2,7 +2,7 @@
 
 本包负责 XR Service 接入、PICO SDK 回调封装、Tracking 解析、输入失效处理与 XR 日志。Grip 接管时，映射器使用调用方提供的双臂 TCP 参考位姿和夹爪开度，将手柄相对运动转换为候选 TCP 目标。输入与映射核心为纯 Python，可离线复用。
 
-现场由 `aimdk_functions` 调用映射器，完成机器人 FK／IK、目标接受或保持及执行。录制时 `data_collection` 订阅原始 XR 话题，本包提供信封解释与 XR 输入质量核验。见[遥操持续执行](../functions/README.md#遥操持续执行)和[单次示教录制](../data_collection/README.md#单次示教录制与读回)。
+现场由 `aimdk_functions` 调用映射器，完成机器人 FK／IK、目标接受或保持及执行。录制时 `data_collection` 订阅原始 XR 话题，本包提供信封解释与 XR 输入质量核验。 [遥操持续执行](../functions/README.md#遥操持续执行)
 
 ## 常用命令
 
@@ -21,6 +21,7 @@ source /home/agi/aimdk-fsc/install/local_setup.bash
 | 定时保存 XR JSONL，可同时发布原始 ROS 话题 | [`xr_record`](#固定时长录制与发布) |
 | 读回 XR JSONL 并统计输入质量 | [`xr_stats`](#日志读回与统计) |
 | 进入 URS／RUNNING 后执行机器人双臂遥操 | [查询与切换 URS](../functions/README.md#urs-模式控制) → [启动双臂遥操](../functions/README.md#独立-pico-遥操) |
+| 录制完整遥操试次，归档机器人话题、XR 与控制日志 | [`scripts/record_trial.py record`](#完整遥操试次录制) |
 
 ### PICO 与 XR Service
 
@@ -79,6 +80,12 @@ ros2 run remote_control xr_stats "$XR_LOG"
 ```
 
 先看 `input_frame_count`、`effective_input_hz` 和 `receive_interval_s`，再核对 `backlog`、`exit_reasons`、`session_invalidations` 和回调序号缺口。退出码 `0` 表示 JSONL 读回并完成统计。录制完整性看 `recording_complete`，Ctrl-C 收尾或记录到失联时该字段为 `false`。离线回放的 `read_frames()` 遇到失联或源时间回退会停止。 [日志字段与协议](SDK_INTERFACE.md#命令与日志)
+
+### 完整遥操试次录制
+
+完整试次入口为 `python3 scripts/record_trial.py record`。先启动选中 `xr_raw` 的采集器，确认 XR Service 和 PICO 就绪，再从工作区根目录启动试次并按终端提示填写试次条件。脚本负责启动录制和遥操，并在 Ctrl-C 后收尾。
+
+默认只读，实际执行需确认 URS 进入 `RUNNING` 并显式传入 `--execute`。采集器配置、完整启动命令及录制后的读回步骤见采集包说明。 [单次示教录制与读回](../data_collection/README.md#单次示教录制与读回)
 
 ## 接口
 

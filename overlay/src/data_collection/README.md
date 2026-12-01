@@ -16,7 +16,7 @@ source /home/agi/aimdk-fsc/install/local_setup.bash
 | --- | --- | --- |
 | 只采机器人数据 | [启动选流](#统一启动与来源选择) → [手动起停和读回](#手动起停与读回) | MCAP、`session.json` |
 | 单独验收 PICO 输入 | [独立 PICO 输入采集](#独立-pico-输入采集) | 原始 XR MCAP、`xr.jsonl`、对账报告，可在无夹爪时使用 |
-| 录制完整的遥操试次 | [单次示教录制与读回](#单次示教录制与读回) | MCAP、XR 与控制日志、`manifest.json`、读回报告 |
+| 录制完整的遥操试次 | [`python3 scripts/record_trial.py record`](#单次示教录制与读回) | MCAP、XR 与控制日志、`manifest.json`、读回报告 |
 
 ### 统一启动与来源选择
 
@@ -111,54 +111,37 @@ python3 scripts/record_trial.py verify "$SESSION"
 
 ### 单次示教录制与读回
 
-**终端 A 启动采集器。** 完整遥操试次使用 `/home/agi/aimdk-fsc/data/teleop/`。以下配置包含双臂与夹爪反馈、HAL 指令和 `xr_raw`。可按任务增减机器人话题。
+**终端 A 启动采集器。** 完整遥操试次使用 `/home/agi/aimdk-fsc/data/teleop/` 和 `teleop` 预设。可按任务用 `streams` 覆盖选流。
 
 ```bash
 ros2 launch data_collection data_collection.launch.py \
   data_root:=/home/agi/aimdk-fsc/data/teleop \
-  streams:=arms,hands,arm_commands,hand_commands,xr_raw
+  profile:=teleop
 ```
 
-**终端 B 准备 PICO 和试次条件。** 确认 XR Service 运行，连接 PICO 并开启 Head、Controller、Send，开始前松开两侧 Grip。只读和执行均需要新鲜的机器人反馈、HAL 双臂位置命令及两侧有效 `CLAW` 反馈。无夹爪时可走上面的独立 XR 流程。 [PICO 与 XR Service](../remote_control/README.md#pico-与-xr-service)
+**终端 B 准备 PICO 和试次条件。** 确认 XR Service 运行，连接 PICO 并开启 Head、Controller、Send，开始前松开两侧 Grip。只读和执行均需要新鲜的机器人反馈及 HAL 双臂位置命令。未安装夹爪时，在 `tool_and_load` 中填写实际安装情况，采集来源可省去 `hand_commands`，并按手部状态话题的发布情况选择 `hands`。 [PICO 与 XR Service](../remote_control/README.md#pico-与-xr-service) · [独立 PICO 遥操](../functions/README.md#独立-pico-遥操)
 
-以下为双侧 CLAW 空载、关闭位置偏置补偿的示例。每轮按实际工况更新重复编号、起始姿态或参考编号、工具与负载，并使条件与遥操参数一致。设备 ID 使用 PICO SDK 回调中的实际标识。
-
-```bash
-CONDITIONS=$(mktemp /tmp/teleop_demo_conditions.XXXXXX.json)
-cat > "$CONDITIONS" <<'EOF'
-{
-  "protocol": "teleop_demo",
-  "group": "compensation-off",
-  "repetition": 1,
-  "initial_condition": "双臂静止于本轮接管起始姿态，两侧 Grip 松开",
-  "tool_and_load": "双侧 CLAW，空载",
-  "compensation": false
-}
-EOF
-
-TELEOP_ARGS=(
-  --device-id TestDevice
-  --input-config /home/agi/aimdk-fsc/src/remote_control/config/input.json
-  --mapping-config /home/agi/aimdk-fsc/src/remote_control/config/mapping.json
-  --sdk-library /opt/apps/roboticsservice/SDK/arm64/libPXREARobotSDK.so
-  --load-description '双侧 CLAW，空载'
-  --no-compensation
-)
-```
-
-**二选一开始录制。** 只读模式记录输入、反馈与 IK 结果。
+**从工作区根目录二选一启动试次。** 只读模式记录输入、反馈与 IK 结果。
 
 ```bash
-python3 scripts/record_trial.py record --conditions "$CONDITIONS" -- "${TELEOP_ARGS[@]}"
+python3 scripts/record_trial.py record
 ```
 
 实际执行前，确认动作空间并结束其他上肢发布进程。在终端 B 请求并查询 URS，确认 `UPPERBODY_REMOTE_SPLIT` 和 `RUNNING` 后再运行下方命令。终端 A 保持采集器运行。 [URS 模式控制](../functions/README.md#urs-模式控制)
 
 ```bash
-python3 scripts/record_trial.py record --conditions "$CONDITIONS" -- "${TELEOP_ARGS[@]}" --execute
+python3 scripts/record_trial.py record --execute
 ```
 
-等待首次 Grip 提示后，按住对应侧 Grip 接管，Trigger 控制该侧夹爪。 [Grip 与执行行为](../functions/README.md#遥操持续执行)
+启动后，按提示填写实验协议、是否开启位置偏置补偿、实验组、重复编号、起始条件、是否安装夹爪和工具与负载。有方括号提示的字段按回车采用默认值，重复编号须输入正整数。补偿默认关闭，实验组默认随补偿选择显示 `compensation-off` 或 `compensation-on`。夹爪安装默认选 `Y`，仅在双侧均未安装时输入 `n`。试次条件写入 `manifest.json`。`tool_and_load` 同时作为遥操负载描述，`compensation` 决定补偿开关，`claws_installed` 为 `false` 时启用无夹爪消息格式。 [遥操执行契约](../functions/README.md#遥操持续执行)
+
+终端起始条件填写 `home` 或 `default` 时，入口要求 `--execute`，调用 `upper_body_home run` 使用机器人工作区 `src/remote_control/config/home.json` 回位。双臂通过终点确认后才开始录制和遥操。回位失败或中断时结束本次调用。按回车或填写其他起始条件时直接录制。 [录制 Home 与回位](../functions/README.md#home位置录制与回位)
+
+录制入口默认使用 `TestDevice`、`/home/agi/aimdk-fsc/src/remote_control/config/` 下的 `input.json` 和 `mapping.json`，以及 `/opt/apps/roboticsservice/SDK/arm64/libPXREARobotSDK.so`。遥操参数可在 `--` 后覆盖。用 `--device-id` 指定设备时，以 PICO SDK 回调中的标识为准。
+
+非交互调用可用 `record --conditions "$CONDITIONS"` 读取试次条件 JSON，其中 `initial_condition` 作为试次清单的描述字段。`claws_installed` 使用 JSON 布尔值，双侧无夹爪时设为 `false`。旧文件省略该字段时沿用反馈识别。`--` 后仍可传入 `--load-description`、补偿选项和 `--execute`。负载和补偿选项须与文件中对应字段已填写的值一致。
+
+等待首次 Grip 提示后，按住对应侧 Grip 接管。启用夹爪控制时，Trigger 控制该侧夹爪。 [Grip 与执行行为](../functions/README.md#遥操持续执行)
 
 **在终端 B 按 Ctrl-C 结束，等命令返回。** 该入口负责 START，退出时先等遥操退出并收尾日志，再发 STOP。Ctrl-C 返回 `130`，采集收尾结果见 `manifest.json` 的 `capture.state`。采集器留在终端 A 等待下一轮。每次录制使用新的会话目录。
 

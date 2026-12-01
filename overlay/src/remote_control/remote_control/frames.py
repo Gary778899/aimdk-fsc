@@ -3,6 +3,8 @@
 from dataclasses import asdict, dataclass
 import math
 
+import numpy as np
+
 from .geometry import immutable_matrix, vector
 
 
@@ -176,7 +178,7 @@ class TCPGoal:
 
 @dataclass(frozen=True)
 class TargetFrame:
-    """映射后的完整双侧目标，含左右夹爪开度及输入序号关联。"""
+    """映射后的完整双臂目标，含输入序号及可选的双侧夹爪开度。"""
 
     input_seq: int
     source_time_ns: object
@@ -187,7 +189,7 @@ class TargetFrame:
     base_frame: str = 'torso_link'
 
     def __post_init__(self):
-        """校验完整目标与时间；夹爪开度均处于0..1。"""
+        """校验完整目标与时间；空序列表示无手部目标，否则左右开度均处于0..1。"""
         integer(self.input_seq, 'input_seq', 1)
         if self.source_time_ns is not None:
             integer(self.source_time_ns, 'source_time_ns')
@@ -196,10 +198,12 @@ class TargetFrame:
         for side in SIDES:
             if not isinstance(getattr(self, side), TCPGoal):
                 raise ValueError(f'{side}须为TCPGoal')
-        openings = tuple(vector(self.hand_openings, 2, '夹爪开度'))
+        openings = np.asarray(self.hand_openings, dtype=float)
+        if openings.shape != (0,):
+            openings = vector(openings, 2, '夹爪开度')
         if not all(0 <= opening <= 1 for opening in openings):
             raise ValueError('夹爪开度须处于0..1')
-        object.__setattr__(self, 'hand_openings', openings)
+        object.__setattr__(self, 'hand_openings', tuple(openings))
         if not isinstance(self.base_frame, str) or not self.base_frame:
             raise ValueError('base_frame须为非空字符串')
 

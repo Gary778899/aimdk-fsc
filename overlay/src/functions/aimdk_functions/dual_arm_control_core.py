@@ -133,12 +133,20 @@ def decode_arm_command(msg, received, serial):
     return sample(msg, received, serial, positions, dict(observed_names=names))
 
 
-def decode_hand(msg, received, serial):
-    """解码两侧 CLAW 夹爪反馈并记录运动状态；类型、数量、开度或故障无效时抛出 ControlFailure。"""
+def decode_hand(msg, received, serial, *, optional_claws=False, no_claws=False):
+    """校验 CLAW 开度及故障并返回样本；optional_claws 跳过 NONE 空状态和 SDK 灵巧手类型。
+
+    received 为单调接收时间，serial 为接收序号。no_claws 要求收到的反馈为 NONE 空状态。
+    无夹爪时返回 None，非法反馈或实际手型与声明冲突时抛出 ControlFailure。
+    """
     hands = []
     for side in ('left', 'right'):
         kind = getattr(msg, f'{side}_hand_type').value
         values = getattr(msg, f'{side}_hands')
+        if no_claws and (kind != 0 or values):
+            raise ControlFailure(f'{side}: 已声明无夹爪，但收到手部反馈 type={kind}, count={len(values)}')
+        if optional_claws and ((kind == 0 and not values) or kind in (1, 3, 4)):
+            continue
         if kind != 2 or len(values) != 1:
             raise ControlFailure(f'{side}: expected CLAW=2 and one hand; type={kind}, count={len(values)}')
         hand = values[0]
@@ -149,7 +157,8 @@ def decode_hand(msg, received, serial):
                           velocity=hand.velocity, effort=hand.effort,
                           state=hand.state, faultcode=hand.faultcode,
                           stationary_candidate=hand.state == 0 and abs(hand.velocity) <= .01))
-    return sample(msg, received, serial, [h['position'] for h in hands], dict(hands=hands))
+    return (sample(msg, received, serial, [h['position'] for h in hands], dict(hands=hands))
+            if hands else None)
 
 
 class Stream:
@@ -162,17 +171,21 @@ class Stream:
         self.error = None
         self.serial = 0
         self.first_stamp = None
+        self.required = True
 
     def accept(self, msg, received):
         """解码并接收样本；首次错误永久锁存，后续正常反馈不会清除错误。"""
         self.serial += 1
         try:
-            value = self.decoder(msg, received, self.serial)
-            self.monitor.accept(value)
-            if self.first_stamp is None:
-                self.first_stamp = value.stamp
+            self._accept_sample(self.decoder(msg, received, self.serial))
         except ControlFailure as error:
             self.error = self.error or error
+
+    def _accept_sample(self, value):
+        """监视反馈样本 value 的源时间并保留首个时间戳；回退抛出 ControlFailure。"""
+        self.monitor.accept(value)
+        if self.first_stamp is None:
+            self.first_stamp = value.stamp
 
     def checked(self, now, ros_now):
         """返回接收时效、源时间年龄及推进均有效的样本；无效时抛出 ControlFailure。"""
@@ -185,6 +198,34 @@ class Stream:
         if value.stamp <= self.first_stamp:
             raise ControlFailure(f'{self.name}: waiting for source timestamp advancement')
         return value
+
+
+class TeleopClawStream(Stream):
+    """遥操手反馈流；初始采样曾收到有效夹爪时校验其状态、时效和侧别。"""
+
+    def __init__(self, decoder):
+        """使用可返回 None 的夹爪解码器，直到首个夹爪样本前允许手反馈缺省。"""
+        super().__init__('hand', decoder)
+        self.required = False
+        self.observation_only = False
+
+    def accept(self, msg, received):
+        """接收消息及单调时刻，纯观测时只推进用于原始日志的序号。"""
+        if self.observation_only:
+            self.serial += 1
+        else:
+            super().accept(msg, received)
+
+    def _accept_sample(self, value):
+        """记录有效手反馈；已收到夹爪样本后侧别变化或丢失报错。"""
+        previous = self.monitor.latest
+        if previous is not None and (value is None or tuple(
+                hand['side'] for hand in value.data['hands']) != tuple(
+                hand['side'] for hand in previous.data['hands'])):
+            raise ControlFailure('已采样的夹爪反馈侧别改变')
+        if value is not None:
+            super()._accept_sample(value)
+            self.required = True
 
 
 def decode_urs_mc(msg, received, serial):

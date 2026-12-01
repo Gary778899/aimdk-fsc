@@ -7,7 +7,7 @@ import math
 from .dual_arm_control_core import ControlFailure, check_arm, interpolate
 from .upper_body_ros import UpperBodyFeedbackPort, build_upper_body_command
 from .upper_body_control_core import prepare_motion_target
-from .upper_body_cartesian_core import CapturedTarget
+from .upper_body_cartesian_core import CapturedTarget, TeleopTarget
 
 
 ARM_TRACKING_TOLERANCE = math.radians(5)
@@ -29,18 +29,21 @@ def check_publish_gap(previous, now):
 class UpperBodyExecutor:
     """复用原始反馈与既有执行约定；按统一时间轴执行完整目标，不求解周期IK。"""
 
-    def __init__(self, rclpy, node, options, diagnostics):
-        """创建只读反馈适配，execute时持续监视URS；发布器延迟到enable_commands创建。"""
+    def __init__(self, rclpy, node, options, diagnostics, *, optional_claws=False):
+        """创建反馈适配，execute时监视URS；optional_claws允许手部反馈缺省。"""
         self.rclpy, self.node, self.options, self.diagnostics = rclpy, node, options, diagnostics
         # 起点来源由入口显式指定，旧调用方保留实际反馈默认值。
         self.arm_start_source = getattr(options, 'arm_start_source', 'state')
+        self.optional_claws = optional_claws
+        self.no_claws = optional_claws and getattr(options, 'no_claws', False)
         self.tracking_policy = ('observation_only' if getattr(options, 'action', None) in ('home', 'trajectory')
                                 else 'abort_on_error')
         self.feedback = UpperBodyFeedbackPort(
             node, diagnostics, require_urs=options.execute,
             feedback_timeout=options.feedback_timeout, compensation=options.compensation,
             arm_command=self.arm_start_source == 'mc-command',
-            record_body=getattr(options, 'record_body', False))
+            record_body=getattr(options, 'record_body', False), optional_claws=optional_claws,
+            no_claws=self.no_claws)
         self.start_feedback = self.start_command = None
         self.publisher = self.timer = self.command_target = None
         self.trajectory = self.began = None
@@ -87,7 +90,7 @@ class UpperBodyExecutor:
                         and (refreshed_after is None
                              or (stream.monitor.latest.received >= refreshed_after
                                  and stream.monitor.latest.stamp > source_after))
-                        for stream in self.feedback.streams.values())
+                        for stream in self.feedback.streams.values() if stream.required)
             if ready:
                 values = self.feedback.checked()
                 self.diagnostics.record('capture', refreshed=refreshed_after is not None,
@@ -104,7 +107,7 @@ class UpperBodyExecutor:
                                      if source_after is not None else '等待完整且源时间推进的反馈超时')
 
     def capture_target(self, values):
-        """冻结实际反馈与所选命令起点，返回完整规划目标；夹爪始终取实际开度。
+        """冻结实际反馈与所选命令起点；夹爪取实际开度，遥操仅在双侧有效时构造手部目标。
 
         values为capture返回的新鲜样本；命令与反馈的源时间差仅记录，不假定硬件同步。
         """
@@ -120,7 +123,11 @@ class UpperBodyExecutor:
             command_stamp_s=values['arm_command'].stamp if self.start_command is not None else None,
             source_skew_s=(values['arm_command'].stamp-values['arm'].stamp
                            if self.start_command is not None else None))
-        return CapturedTarget(origin, values['hand'].positions)
+        if not self.optional_claws:
+            return CapturedTarget(origin, values['hand'].positions)
+        hand = values.get('hand')
+        openings = hand.positions if hand is not None and len(hand.positions) == 2 else ()
+        return TeleopTarget(origin, openings)
 
     def check_start(self, values):
         """以原±3°门槛分别检查实际姿态漂移及MC命令漂移；不把静态位置误差作为漂移。"""
@@ -169,7 +176,8 @@ class UpperBodyExecutor:
             check_arm(actual, target.arm_rad, tolerance=ARM_TRACKING_TOLERANCE)
         # 双侧计算完成后再次校验时效，并以实际发送时刻检查既有间隔。
         self.feedback.checked()
-        msg = build_upper_body_command(self.node, target, self.sequence % (2 ** 32))
+        msg = build_upper_body_command(self.node, target, self.sequence % (2 ** 32),
+                                       no_claws=self.no_claws)
         sent_at = time.monotonic()
         gap = check_publish_gap(self.last_publish, sent_at)
         self.publisher.publish(msg)
@@ -197,7 +205,8 @@ class UpperBodyExecutor:
 
         所有动作均要求终点手臂反馈在5度容差内且源时间跨度达到0.3秒，额外最多2秒。
         captured和target分别为完整起点和终点，trajectory提供同一时间轴上的完整目标。
-        夹爪仅更新开度并持续发送。确认后返回各路反馈；校验失败或超时抛出ControlFailure。
+        安装夹爪时要求手部反馈推进并持续更新开度。确认后返回各路反馈；
+        校验失败或超时抛出ControlFailure。
         """
         self.enable_commands(captured)
         first = self.feedback.checked()
@@ -206,6 +215,7 @@ class UpperBodyExecutor:
         arrival = began + self.options.duration
         last_arm_stamp = first['arm'].stamp
         stable_since_stamp = None
+        endpoint_streams = ('arm',) if self.no_claws else ('arm', 'hand')
         self.command_target = trajectory.at(0.)
         self.diagnostics.record('motion_begin', origin_rad=list(captured.arm_rad),
                                 target_rad=list(target.arm_rad), duration_s=self.options.duration,
@@ -232,7 +242,7 @@ class UpperBodyExecutor:
                          and self.last_sent.hand_openings == target.hand_openings) and all(
                     values[name].serial > first[name].serial
                     and values[name].stamp > first[name].stamp
-                    and values[name].received > arrival for name in ('arm', 'hand'))
+                    and values[name].received > arrival for name in endpoint_streams)
                 if self.compensation is not None:
                     newer = (newer and self.last_sent_compensation is not None
                              and self.last_sent_compensation['blend'] == 1.)
@@ -248,7 +258,7 @@ class UpperBodyExecutor:
                     self.diagnostics.record('endpoint_confirmed', arm_rad=list(arm.positions),
                                             target_rad=list(expected.arm_rad),
                                             ideal_target_rad=list(target.arm_rad),
-                                            hand_openings=list(values['hand'].positions),
+                                            hand_openings=([] if self.no_claws else list(values['hand'].positions)),
                                             hand_target=list(target.hand_openings),
                                             hand_opening_check=False, hand_state_check=False,
                                             arm_feedback_stable_start_stamp_s=stable_since_stamp,
@@ -259,7 +269,7 @@ class UpperBodyExecutor:
                     self.diagnostics.record('endpoint_timeout', arm_rad=list(arm.positions),
                                             target_rad=list(expected.arm_rad),
                                             ideal_target_rad=list(target.arm_rad), fresh_feedback=newer,
-                                            hand_states=values['hand'].data['hands'])
+                                            hand_states=([] if self.no_claws else values['hand'].data['hands']))
                     raise ControlFailure(f'关节终点未在额外{SETTLING_TIMEOUT_S:g}秒内'
                                          f'连续确认{ENDPOINT_STABLE_S:g}秒')
 

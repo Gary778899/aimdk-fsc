@@ -16,9 +16,15 @@ import time
 
 
 DEFAULT_ENDPOINT = 'tcp://127.0.0.1:5555'
+DEFAULT_TELEOP_OPTIONS = {
+    '--device-id': 'TestDevice',
+    '--input-config': '/home/agi/aimdk-fsc/src/remote_control/config/input.json',
+    '--mapping-config': '/home/agi/aimdk-fsc/src/remote_control/config/mapping.json',
+    '--sdk-library': '/opt/apps/roboticsservice/SDK/arm64/libPXREARobotSDK.so',
+}
 MANIFEST_NAME = 'manifest.json'
 LEGACY_MANIFEST_NAME = 'experiment.json'
-MANAGED_OPTIONS = ('--publish-xr-raw', '--session-id', '--xr-output', '--log-dir', '--help')
+MANAGED_OPTIONS = ('--publish-xr-raw', '--session-id', '--xr-output', '--log-dir', '--no-claws', '--help')
 READBACK_ERRORS = (OSError, ValueError, KeyError, TypeError, OverflowError, ImportError, RuntimeError)
 
 
@@ -127,22 +133,102 @@ def log_exit_reason(path):
         return None
 
 
-def record(options):
-    """解析实验条件和遥操参数，以该端点的单实例锁运行一次会话并返回退出码。"""
-    conditions = read_object(options.conditions.expanduser())
-    json.dumps(conditions, allow_nan=False)
-    args = options.teleop_args
-    if args[:1] != ['--']:
+def prompt_conditions():
+    """从终端读取本轮实验条件并返回清单对象，输入结束时抛出 EOFError。"""
+    def prompt(label, default):
+        """显示字段 label 和默认值，返回去除首尾空白的输入或 default。"""
+        return input(f'{label} [{default}]: ').strip() or default
+
+    def confirm(label, default):
+        """用 y 或 n 确认 label，回车取布尔默认值 default。"""
+        choices = 'Y/n' if default else 'y/N'
+        while True:
+            choice = input(f'{label} [{choices}]: ').strip().lower()
+            if choice in ('', 'y', 'n'):
+                return default if not choice else choice == 'y'
+            print('请输入 y 或 n。')
+
+    protocol = prompt('实验协议', 'teleop_demo')
+    compensation = confirm('开启位置偏置补偿？', False)
+    group = prompt('实验组', 'compensation-on' if compensation else 'compensation-off')
+    while True:
+        try:
+            repetition = int(input('本轮重复编号（正整数）: '))
+        except ValueError:
+            repetition = 0
+        if repetition > 0:
+            break
+        print('请输入正整数。')
+    initial_condition = prompt('起始条件（输入 home 或 default 回位）',
+                               '双臂静止于本轮接管起始姿态，两侧 Grip 松开')
+    claws_installed = confirm('是否安装夹爪（仅双侧均未安装时选 n）？', True)
+    tool_and_load = prompt('工具与负载', '双侧 CLAW，空载' if claws_installed else '无夹爪，空载')
+    return dict(protocol=protocol, group=group, repetition=repetition,
+                initial_condition=initial_condition, tool_and_load=tool_and_load,
+                compensation=compensation, claws_installed=claws_installed)
+
+
+def resolve_teleop_args(raw_args, conditions, execute):
+    """解析透传参数和试次条件，返回实际遥操参数与设备标识，冲突时抛出 ValueError。"""
+    if raw_args and raw_args[0] != '--':
         raise ValueError('遥操参数须放在 -- 之后')
-    args = args[1:]
-    for arg in args:
+    for arg in raw_args[1:]:
         flag = arg.split('=', 1)[0]
         if flag in ('--', '-h') or (flag.startswith('--') and
                                   any(option.startswith(flag) for option in MANAGED_OPTIONS)):
             raise ValueError(f'{flag} 由会话入口管理')
     settings = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    settings.add_argument('--device-id', required=True)
-    teleop, _ = settings.parse_known_args(args)
+    for option, default in DEFAULT_TELEOP_OPTIONS.items():
+        settings.add_argument(option, default=default)
+    settings.add_argument('--load-description')
+    settings.add_argument('--compensation', action=argparse.BooleanOptionalAction)
+    settings.add_argument('--execute', action='store_true')
+    teleop, extra_args = settings.parse_known_args(raw_args[1:])
+    args = []
+    for option in DEFAULT_TELEOP_OPTIONS:
+        value = getattr(teleop, option[2:].replace('-', '_'))
+        args.append(f'{option}={value}')
+    args.extend(extra_args)
+
+    load = conditions.get('tool_and_load', teleop.load_description)
+    if not isinstance(load, str) or not load.strip():
+        raise ValueError('请通过试次条件的 tool_and_load 或 --load-description 填写工具与负载')
+    if teleop.load_description is not None and teleop.load_description != load:
+        raise ValueError('--load-description 与试次条件 tool_and_load 不一致')
+    args.append(f'--load-description={load}')
+
+    compensation = conditions.get('compensation', teleop.compensation)
+    if 'compensation' in conditions and not isinstance(compensation, bool):
+        raise ValueError('试次条件 compensation 须为 JSON 布尔值')
+    if teleop.compensation is not None and teleop.compensation != compensation:
+        raise ValueError('遥操补偿参数与试次条件 compensation 不一致')
+    if compensation is not None:
+        args.append('--compensation' if compensation else '--no-compensation')
+    claws_installed = conditions.get('claws_installed', True)
+    if not isinstance(claws_installed, bool):
+        raise ValueError('试次条件 claws_installed 须为 JSON 布尔值')
+    if not claws_installed:
+        args.append('--no-claws')
+    if execute or teleop.execute:
+        args.append('--execute')
+    return args, teleop.device_id
+
+
+def record(options):
+    """读取实验条件和遥操参数，以采集端点单实例锁运行一次会话并返回退出码。"""
+    if options.conditions is None:
+        try:
+            conditions = prompt_conditions()
+        except EOFError as error:
+            raise ValueError('试次条件输入未完成，也可用 --conditions 提供 JSON 文件') from error
+    else:
+        conditions = read_object(options.conditions.expanduser())
+    json.dumps(conditions, allow_nan=False)
+    args, device_id = resolve_teleop_args(options.teleop_args, conditions, options.execute)
+    return_home = (options.conditions is None
+                   and conditions['initial_condition'].casefold() in ('home', 'default'))
+    if return_home and '--execute' not in args:
+        raise ValueError('起始条件 home 或 default 需要 --execute 执行回位')
     endpoint_key = hashlib.sha256(options.endpoint.encode()).hexdigest()[:16]
     lock_path = Path(tempfile.gettempdir()) / f'aimdk-fsc-trial-{endpoint_key}.lock'
     with lock_path.open('a') as lock:
@@ -150,14 +236,15 @@ def record(options):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise RuntimeError('该采集端点已有实验录制入口') from error
-        return record_session(options, conditions, args, teleop.device_id)
+        return record_session(options, conditions, args, device_id, return_home=return_home)
 
 
-def record_session(options, conditions, args, device_id):
+def record_session(options, conditions, args, device_id, *, return_home=False):
     """在采集器分配的目录记录本次示教，返回录制与收尾的退出码。
 
     options 提供采集端点与超时，conditions 为实验条件，args 为遥操参数，
-    device_id 为目标设备标识。启动与采集结束状态写入 manifest.json。
+    device_id 为目标设备标识。return_home 为真时先完成回位，再开始录制。
+    启动与采集结束状态写入 manifest.json。
     """
     directory = child = manifest = None
     start_error = None
@@ -166,7 +253,7 @@ def record_session(options, conditions, args, device_id):
     returncode = 1
 
     def interrupt_child():
-        """向已启动的遥操进程组转交一次 SIGINT，触发遥操自己的正常收尾。"""
+        """向当前回位或遥操进程组转交一次 SIGINT，触发命令收尾。"""
         nonlocal interrupt_forwarded
         if child is not None and not interrupt_forwarded and child.poll() is None:
             interrupt_forwarded = True
@@ -176,7 +263,7 @@ def record_session(options, conditions, args, device_id):
                 pass
 
     def forward_interrupt(signum, _frame):
-        """记住首次中断信号；遥操已启动时转交 SIGINT 触发正常收尾。"""
+        """记住首次中断信号，并在已有子进程时转交 SIGINT。"""
         nonlocal interrupted
         if interrupted is None:
             interrupted = signum
@@ -190,6 +277,25 @@ def record_session(options, conditions, args, device_id):
             raise RuntimeError('采集器已有录制会话')
         if 'xr_raw' not in previous['metadata']['selected_streams']:
             raise ValueError('请先用 streams 选中 xr_raw 启动采集器')
+        if interrupted is not None:
+            return 128 + interrupted
+        if return_home:
+            command = ['ros2', 'run', 'aimdk_functions', 'upper_body_home', 'run', '--execute']
+            if '--no-claws' in args:
+                command.append('--no-claws')
+            print('回到 Home 后开始录制。', flush=True)
+            child = subprocess.Popen(command, start_new_session=True)
+            if interrupted is not None:
+                interrupt_child()
+            home_returncode = child.wait()
+            child = None
+            if interrupted is not None:
+                return 128 + interrupted
+            if home_returncode:
+                raise RuntimeError(f'回位失败（退出码 {home_returncode}）')
+            previous = control('STATUS', options)
+            if previous['recording_enabled']:
+                raise RuntimeError('采集器在回位期间已开始录制')
         if interrupted is not None:
             return 128 + interrupted
         start = clock_anchor()
@@ -389,7 +495,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest='action', required=True)
     recording = actions.add_parser('record', help='录制一次完整示教')
-    recording.add_argument('--conditions', type=Path, required=True, help='实验条件 JSON 对象文件')
+    recording.add_argument('--conditions', type=Path, help='实验条件 JSON 对象文件，省略时在终端输入')
+    recording.add_argument('--execute', action='store_true', help='实际执行遥操，默认只读')
     recording.add_argument('--endpoint', default=DEFAULT_ENDPOINT)
     recording.add_argument('--timeout-ms', type=int, default=5000)
     recording.add_argument('teleop_args', nargs=argparse.REMAINDER, help='-- 后传入遥操参数')
@@ -408,7 +515,11 @@ def main():
         if options.action == 'record':
             if options.timeout_ms <= 0:
                 parser.error('--timeout-ms 必须大于 0')
-            return record(options)
+            try:
+                return record(options)
+            except KeyboardInterrupt:
+                print('\n录制已取消', file=sys.stderr)
+                return 130
         directory = options.session_dir.expanduser().resolve()
         manifest_path = trial_manifest_path(directory)
         if options.action == 'verify':

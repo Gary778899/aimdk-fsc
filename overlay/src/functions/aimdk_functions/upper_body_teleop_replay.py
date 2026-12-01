@@ -16,7 +16,7 @@ from remote_control.mapping import MappingConfig, Session
 from remote_control.recording import read_frames
 
 from .dual_arm_control_core import ARM_NAMES, interpolate
-from .upper_body_cartesian_core import CapturedTarget
+from .upper_body_cartesian_core import TeleopTarget
 from .upper_body_diagnostics import UpperBodyLog, code_manifest, log_directory
 from .upper_body_online_core import DualArmOnlineIK, LocalIKUnavailable, OnlineIKFailure
 from .upper_body_kinematics.vendor.x2_arm_model import axis_angle_to_matrix
@@ -78,8 +78,10 @@ def read_snapshot(path, index, arm_start_source='mc-command'):
                     or len(positions) != 14):
                 raise ValueError('快照须包含完整且唯一的14个关节名称与位置')
             by_name = dict(zip(names, positions))
-            target = CapturedTarget(tuple(by_name[name] for name in ARM_NAMES),
-                                    fields['streams']['hand']['positions'])
+            openings = fields.get('hand_openings')
+            if openings is None:
+                openings = fields['streams']['hand']['positions']
+            target = TeleopTarget(tuple(by_name[name] for name in ARM_NAMES), tuple(openings))
             return target, fields
     raise ValueError(f'日志不存在索引为{index}的snapshot事件')
 
@@ -106,7 +108,8 @@ def recovery_target(target, poses, openings, blend):
         if angle > 0.:
             rotation = axis_angle_to_matrix(delta / angle, blend * angle) @ rotation
         goals[side] = TCPGoal(Pose(position, rotation), True)
-        hands[index] += blend * (target.hand_openings[index] - hands[index])
+        if hands:
+            hands[index] += blend * (target.hand_openings[index] - hands[index])
     return replace(target, left=goals['left'], right=goals['right'], hand_openings=tuple(hands))
 
 

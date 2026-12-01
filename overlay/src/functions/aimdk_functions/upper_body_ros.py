@@ -5,7 +5,7 @@ import threading
 import time
 
 from .dual_arm_control_core import (
-    ControlFailure, FeedbackMonitor, Stream, decode_arm, decode_hand,
+    ControlFailure, FeedbackMonitor, Stream, TeleopClawStream, decode_arm, decode_hand,
     decode_urs_mc, decode_arm_command, sample,
 )
 
@@ -22,12 +22,14 @@ class UpperBodyFeedbackPort:
     """复用现有解码、源时间监视及错误锁存，不创建发布器、不请求模式切换。"""
 
     def __init__(self, node, diagnostics, *, require_urs=False, feedback_timeout=.5,
-                 compensation=False, arm_command=False, record_body=False):
+                 compensation=False, arm_command=False, record_body=False,
+                 optional_claws=False, no_claws=False):
         """创建 SDK 反馈订阅；require_urs 仅供后续执行监视，超时单位为秒。
 
         diagnostics 需提供 record(event, **fields)。compensation启用骨盆IMU及腰反馈订阅。
         arm_command启用MC的HAL手臂命令只读订阅，供规划起点及衔接观测使用。
         record_body在关闭补偿时仅记录IMU与腰原始消息，不参与采样就绪或运动校验。
+        optional_claws用于遥操，允许无夹爪反馈；no_claws为显式声明，收到手部反馈时核对空状态。
         模式确认服务及运动发布不在本类中。
         """
         from aimdk_msgs.msg import JointStateArray, HandStateArray, McCommonState
@@ -39,7 +41,9 @@ class UpperBodyFeedbackPort:
         self.lock = threading.RLock()
         self.observation_serials = ({'pelvis_imu': 0, 'waist': 0}
                                     if record_body and not compensation else {})
-        self.streams = dict(arm=Stream('arm', decode_arm), hand=Stream('hand', decode_hand),
+        hand_stream = (TeleopClawStream(partial(decode_hand, optional_claws=True, no_claws=no_claws))
+                       if optional_claws else Stream('hand', decode_hand))
+        self.streams = dict(arm=Stream('arm', decode_arm), hand=hand_stream,
                             mc=Stream('mc', decode_urs_mc if require_urs else decode_observed_mode))
         if arm_command:
             self.streams['arm_command'] = Stream('arm_command', decode_arm_command)
@@ -118,7 +122,14 @@ class UpperBodyFeedbackPort:
         with self.lock:
             now = time.monotonic()
             ros_now = self.node.get_clock().now().nanoseconds / 1e9
-            return {name: stream.checked(now, ros_now) for name, stream in self.streams.items()}
+            return {name: stream.checked(now, ros_now) for name, stream in self.streams.items()
+                    if stream.required or stream.error}
+
+    def freeze_teleop_claws(self):
+        """固定遥操夹爪反馈策略，初始未收到夹爪样本的会话继续记录原始消息。"""
+        with self.lock:
+            hand = self.streams['hand']
+            hand.observation_only = not hand.required
 
     def close(self):
         """销毁本适配器创建的订阅；不改变机器人模式或发送任何运动消息。"""
@@ -127,12 +138,12 @@ class UpperBodyFeedbackPort:
         self.subscriptions.clear()
 
 
-def build_upper_body_command(node, target, sequence):
-    """由 CapturedTarget 组装原生完整左7右7 rad 及模式1夹爪消息，不发布。
+def build_upper_body_command(node, target, sequence, *, no_claws=False):
+    """组装原生左7右7 rad 目标；声明双侧无夹爪时发送模式1及两个零值。
 
     调用方仍须执行模式有界查询、反馈监视和发布前候选检查；本函数不授予运动许可。
     target为统一规划/补偿层组装并由执行器校验的CapturedTarget；
-    sequence由执行器对递增序号取模得到uint32，本函数仅组装消息。
+    sequence由执行器对递增序号取模得到uint32。no_claws 的零值仅用于原生消息编码，返回组装后的消息。
     """
     from aimdk_msgs.msg import UpperBodyCommandArray
 
@@ -143,6 +154,6 @@ def build_upper_body_command(node, target, sequence):
     msg.source = 'upper_body_control'
     msg.head_pos = [0., 0.]  # SDK 规定 URS 下头部目标无效。
     msg.arm_pos = list(target.arm_rad)
-    msg.hand_sub_mode = UpperBodyCommandArray.HAND_CLAW_OPEN_CLOSE
-    msg.hand_pos = list(target.hand_openings)
+    msg.hand_pos = [0., 0.] if no_claws else list(target.hand_openings)
+    msg.hand_sub_mode = UpperBodyCommandArray.HAND_CLAW_OPEN_CLOSE if msg.hand_pos else 0
     return msg
