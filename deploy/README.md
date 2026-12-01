@@ -83,7 +83,16 @@ TRIAL="/home/agi/aimdk-fsc/data/stand_inference/$(TZ=Asia/Shanghai date +%Y%m%d_
   --seconds "$RUN_SECONDS" --blend-seconds 1.0
 ```
 
-工装承重、独立保护和交还流程就绪后，用新试次目录并加 `--execute` 运行。省略 `--seconds` 时持续执行策略。按 `Ctrl+C` 或向控制进程发送 `SIGTERM` 后停止更新策略目标并持续发布阻尼。指定 `--seconds` 时，到期执行同样的阻尼流程。
+工装承重、独立保护和交还流程就绪后，用新试次目录并加 `--execute` 运行。省略 `--seconds` 时持续执行策略。实机接管后，`Ctrl+C`、`SIGTERM` 或试次到期会停止更新策略目标并持续发布阻尼。
+
+需要在 `Ctrl+C` 时自动结束同期录制时，先用 `data_collection` 开始录制，再在控制终端获取实际会话目录。 [采集起停与读回](../overlay/src/data_collection/README.md#手动起停与读回)
+
+```bash
+source /home/agi/aimdk-fsc/install/local_setup.bash
+SESSION=$(ros2 run data_collection collection_control STATUS | /usr/bin/python3 -c 'import json, sys; print(json.load(sys.stdin)["session_dir"])')
+```
+
+在实机控制命令中加入 `--execute --collection-session "$SESSION"`。接管后按 `Ctrl+C`，脚本锁存并发布阻尼，再在后台查询默认采集端点。`recording_enabled` 为 `true` 且 `session_dir` 与绑定路径一致时，脚本发送一次 `STOP`。终端与控制 JSONL 记录停止、跳过或失败。省略 `--collection-session` 时跳过采集查询和停止。
 
 腿、腰、臂的发布目标频率为 500 Hz，头部为 100 Hz。策略输入暂未推进或时序条件未满足时跳过本拍，发布端沿用上一帧目标。距上次接受有效目标达到 100 ms 或出现明确反馈故障时锁存阻尼，首拍覆盖仍持有的全部关节组。按工装流程确认控制权已交还后，在另一终端执行阻尼提示中的 `kill -USR1 <PID>`。
 

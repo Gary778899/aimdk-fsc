@@ -237,6 +237,8 @@ class ControlNode(InferenceNode):
         self.messages = {}
         self.enabled = False
         self.interrupt = None
+        self.collection_stop_requested = False
+        self.collection_stop_thread = None
         self.handoff_required = False
         self.handoff_confirmed = False
         self.feedback_fault = None
@@ -278,12 +280,15 @@ class ControlNode(InferenceNode):
         self.refresh_snapshot(previous)
 
     def handle_signal(self, signum, _frame):
-        """记录中断，阻尼接手后接受操作者的显式交还完成确认。"""
+        """记录中断和 Ctrl+C 的采集停止请求，阻尼锁存后接受交还确认。"""
         if signum == signal.SIGUSR1:
             if self.handoff_required:
                 self.handoff_confirmed = True
-        elif self.interrupt is None:
-            self.interrupt = signal.Signals(signum).name
+        else:
+            if signum == signal.SIGINT:
+                self.collection_stop_requested = True
+            if self.interrupt is None:
+                self.interrupt = signal.Signals(signum).name
 
     def conflicting_groups(self):
         """返回发现其他命令发布者的组，计数排除本节点已创建的发布器。"""
@@ -463,6 +468,34 @@ def wait_for_takeover(node, channel, args, log, mode_client):
     raise RuntimeError("等待接管超时，检查模式、HAL 端点、反馈和策略输出")
 
 
+def stop_collection(session_dir, log):
+    """查询采集状态，session_dir 匹配且正在录制时发送 STOP，通过 log 记录结果。"""
+    command = ["ros2", "run", "data_collection", "collection_control"]
+    try:
+        reply = subprocess.run(
+            [*command, "STATUS"], check=True, capture_output=True, text=True, start_new_session=True,
+        )
+        status = json.loads(reply.stdout)
+        if not isinstance(status, dict):
+            raise ValueError("采集 STATUS 应答必须是 JSON 对象")
+        active_session = status.get("session_dir")
+        if status.get("recording_enabled") is not True:
+            message = "采集器当前未在录制，跳过 STOP。"
+        elif active_session != str(session_dir):
+            message = f"当前采集会话 {active_session} 与绑定会话 {session_dir} 不匹配，跳过 STOP。"
+        else:
+            subprocess.run(
+                [*command, "STOP"], check=True, capture_output=True, text=True, start_new_session=True,
+            )
+            message = f"采集会话 {session_dir} 的 STOP 已收到 ACK。"
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or "").strip() or (error.stdout or "").strip()
+        message = f"采集 {error.cmd[-1]} 失败：{detail or error}"
+    except (OSError, ValueError) as error:
+        message = f"采集会话收尾失败：{error}"
+    log.emit({"record_type": "notice", "message": message})
+
+
 def run_control(node, channel, args, log, first, initial_positions,
                 damping, hold, policy_gains, hold_positions):
     """从实测姿态调度 HAL 过渡，100 ms 超时或异常后持续阻尼直到显式交还。"""
@@ -588,6 +621,14 @@ def run_control(node, channel, args, log, first, initial_positions,
                 entry["hal_target_rad"] = state.hal_target_rad
                 entry["hal_hold_target_rad"] = {name: normal_commands[name][0] for name in hold}
         log.emit(entry)
+        if (args.execute and damping_state and args.collection_session is not None
+                and node.collection_stop_requested
+                and node.collection_stop_thread is None):
+            stop_thread = Thread(
+                target=stop_collection, args=(args.collection_session, log), name="collection-stop",
+            )
+            stop_thread.start()
+            node.collection_stop_thread = stop_thread
         if state.reason is None:
             try:
                 skipped = channel.submit(node.feedback_snapshot, allow_held_imu=True)
@@ -607,10 +648,12 @@ def run_control(node, channel, args, log, first, initial_positions,
 
 
 def arguments():
-    """返回板端试次参数，非法时序或未配置试次时由 argparse 退出。"""
+    """返回板端试次参数，时序或会话路径非法、缺少必填参数时由 argparse 退出。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--execute", action="store_true", help="检查 Develop_MC，按需确认切换并接管 HAL 发布")
     parser.add_argument("--output", type=Path, required=True, help="本次控制时序 JSONL")
+    parser.add_argument("--collection-session", type=Path,
+                        help="Ctrl+C 时自动停止的采集会话，填写 STATUS 返回的 session_dir 绝对路径")
     parser.add_argument("--control-config", type=Path, required=True, help="接管组与逐轴增益 YAML")
     parser.add_argument("--config", type=Path, default=ASSET_DIR / "rl/cpgtelecon_config.yaml")
     parser.add_argument("--model", type=Path, help="覆盖策略 YAML 中的 ONNX")
@@ -621,9 +664,11 @@ def arguments():
                         help="仅 IMU 短时停滞时可复用的样本年龄上限（ms，默认 0 禁用）")
     parser.add_argument("--wait", type=float, default=30.0, help="启动时查询模式及随后等待接管各自的时限（秒）")
     parser.add_argument("--seconds", type=float,
-                        help="从接管起的运行时长（秒），到期切入阻尼。省略时持续运行，Ctrl+C 请求停止策略")
+                        help="从接管起的运行时长（秒），到期切入阻尼。省略时持续运行，可按 Ctrl+C 切入阻尼")
     parser.add_argument("--blend-seconds", type=float, default=1.0, help="接管插值的名义时长（秒，默认 1）")
     args = parser.parse_args()
+    if args.collection_session is not None and not args.collection_session.is_absolute():
+        parser.error("--collection-session 须为采集 STATUS 返回的绝对路径")
     if not math.isfinite(args.imu_hold_ms) or args.imu_hold_ms < 0.0:
         parser.error("--imu-hold-ms 必须为有限非负数")
     for name in ("max_receive_age_ms", "max_source_skew_ms", "wait", "seconds", "blend_seconds"):
@@ -679,6 +724,7 @@ def main():
                 "record_type": "metadata", "schema_version": 1, "execute": args.execute,
                 "hold_ns": HOLD_NS, "blend_seconds": args.blend_seconds, "imu_hold_ms": args.imu_hold_ms,
                 "run_seconds": args.seconds,
+                "collection_session": str(args.collection_session) if args.collection_session is not None else None,
                 "groups": groups, "action_names": tuple(gains),
                 "worker_pid": worker.pid, "controller_pid": multiprocessing.current_process().pid,
                 "max_receive_age_ms": args.max_receive_age_ms, "max_source_skew_ms": args.max_source_skew_ms,
@@ -700,6 +746,8 @@ def main():
         except (InterruptedError, KeyboardInterrupt):
             return 130
         finally:
+            if node is not None and node.collection_stop_thread is not None:
+                node.collection_stop_thread.join()
             if feedback_thread is not None:
                 feedback_stop.set()
                 feedback_thread.join()
