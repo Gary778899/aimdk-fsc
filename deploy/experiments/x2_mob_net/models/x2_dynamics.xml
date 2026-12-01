@@ -1,0 +1,139 @@
+<mujoco model="X2 lx2501_3_t2d5 floating-base dynamics">
+  <!-- 从原厂 lx2501_3_t2d5/model_info/scene.xml 经 MuJoCo 3.3.7 编译后提取。
+       骨盆惯性来自编译时碰撞网格的密度和形状，其余参数保留编译模型数值。 -->
+  <compiler angle="radian" inertiafromgeom="false"/>
+  <option timestep="0.001" gravity="0 0 -9.81"/>
+  <default>
+    <joint armature="0.03" frictionloss="0.3"/>
+  </default>
+  <worldbody>
+    <body name="pelvis" pos="0 0 0.68">
+      <inertial pos="-0.001526673215738653 0.00012932923078004942 0.0028983587565822306" quat="0.6654685632933489 0.6649248967245464 0.23947312631376763 -0.2401647242157959" mass="5.031810659272607" diaginertia="0.013855276755432468 0.013244213751023456 0.01076214023708627"/>
+      <freejoint name="floating_base_joint"/>
+      <body name="left_hip_pitch_link" pos="0 0.07135 0">
+        <inertial pos="0.00791 0.064136 0.000116" quat="0.7060100944267631 0.7058970944116496 0.04030380539051483 0.04043070540748733" mass="1.39968" diaginertia="0.00807979 0.007409 0.00155421"/>
+        <joint name="left_hip_pitch_joint" axis="0 1 0" range="-2.704 2.556"/>
+        <body name="left_hip_roll_link" pos="-0.000575 0.0657 0">
+          <inertial pos="4.7e-05 0.000231 -0.093505" quat="0.7038921622866807 0.0010494202419503113 0.0020342404690066908 0.7103031637647768" mass="1.5848" diaginertia="0.0181021 0.0176713 0.00251468"/>
+          <joint name="left_hip_roll_joint" axis="1 0 0" range="-0.235 2.906"/>
+          <body name="left_hip_yaw_link" pos="0.000575 0 -0.13685">
+            <inertial pos="-0.002375 0.003914 -0.144276" quat="0.6472659551736439 -0.020222198599513123 0.001752239878648756 0.7619939472281652" mass="2.01055" diaginertia="0.0526993 0.0519961 0.0023845"/>
+            <joint name="left_hip_yaw_joint" axis="0 0 1" range="-1.684 3.43"/>
+            <body name="left_knee_link" pos="-0.00766 0.000225 -0.1831">
+              <inertial pos="-0.002655 0.003681 -0.122697" quat="0.4373019573710442 -0.0063338793825624155 0.006364339379593122 0.899269912337604" mass="1.56821" diaginertia="0.031041 0.0309424 0.00193262"/>
+              <joint name="left_knee_joint" axis="0 1 0" range="0 2.4073"/>
+              <body name="left_ankle_pitch_link" pos="-0.01 -0.000124911 -0.282">
+                <inertial pos="0.011691 -0.000181 0.003548" quat="0.723460356303011 -0.04576882254106827 0.06744543321676263 0.6855373376259879" mass="0.747802" diaginertia="0.00117429 0.000984841 0.000709871"/>
+                <joint name="left_ankle_pitch_joint" axis="0 1 0" range="-0.803 0.453"/>
+                <body name="left_ankle_roll_link" pos="-0.00175 0 0">
+                  <inertial pos="0.035428 2.5e-05 -0.049572" quat="0.614656886793427 0.35034593547381704 0.3508239353857798 0.6134958870072582" mass="1.01617" diaginertia="0.007937 0.0068711 0.0025949"/>
+                  <joint name="left_ankle_roll_joint" axis="1 0 0" range="-0.262 0.262"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="right_hip_pitch_link" pos="0 -0.07135 0">
+        <inertial pos="0.007909 -0.064114 0.000131" quat="0.7058940818991986 0.706007081912309 -0.04048330469695142 -0.04035650468223983" mass="1.40023" diaginertia="0.00808102 0.007409 0.00155498"/>
+        <joint name="right_hip_pitch_joint" axis="0 1 0" range="-2.704 2.556"/>
+        <body name="right_hip_roll_link" pos="0 -0.0657 0">
+          <inertial pos="-0.000586 -0.000228 -0.093568" quat="0.7104758527266112 -8.90188815474202e-06 -0.0010109797904356366 0.7037208541268439" mass="1.58508" diaginertia="0.0181161 0.017694 0.00251594"/>
+          <joint name="right_hip_roll_joint" axis="1 0 0" range="-2.906 0.235"/>
+          <body name="right_hip_yaw_link" pos="0 0 -0.13685">
+            <inertial pos="-0.002444 -0.003935 -0.144335" quat="0.7623670018769115 0.0017138800042194916 -0.020401200050226793 0.6468210015924427" mass="2.00262" diaginertia="0.0525579 0.0518558 0.0023773"/>
+            <joint name="right_hip_yaw_joint" axis="0 0 1" range="-3.43 1.684"/>
+            <body name="right_knee_link" pos="-0.00766 -0.000225 -0.1831">
+              <inertial pos="-0.002699 -0.003794 -0.122288" quat="0.9033398251295188 0.006575198727158779 -0.006631388716281399 0.4288239169873367" mass="1.56588" diaginertia="0.0308703 0.0307718 0.00192491"/>
+              <joint name="right_knee_joint" axis="0 1 0" range="0 2.4073"/>
+              <body name="right_ankle_pitch_link" pos="-0.01 0.000124911 -0.282">
+                <inertial pos="0.011665 0.000937 0.00394" quat="0.7183001434063251 0.062471212472177656 -0.03414600681714099 0.6920811381717845" mass="0.749566" diaginertia="0.00122381 0.00103716 0.000713034"/>
+                <joint name="right_ankle_pitch_joint" axis="0 1 0" range="-0.803 0.453"/>
+                <body name="right_ankle_roll_link" pos="-0.00175 0 0">
+                  <inertial pos="0.035428 2.5e-05 -0.049572" quat="0.614656886793427 0.35034593547381704 0.3508239353857798 0.6134958870072582" mass="1.01617" diaginertia="0.007937 0.0068711 0.0025949"/>
+                  <joint name="right_ankle_roll_joint" axis="1 0 0" range="-0.2625 0.2625"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="waist_yaw_link" pos="0 0 0.06706">
+        <inertial pos="-0.001359 4.7e-05 0.041703" quat="0.9987601305934883 0.0009215591204990233 0.04776250624521555 0.014003401831023323" mass="1.66854" diaginertia="0.00503206 0.00499998 0.00283196"/>
+        <joint name="waist_yaw_joint" axis="0 0 1" range="-3.43 2.382"/>
+        <body name="waist_pitch_link" pos="0 0 0.0880106">
+          <inertial pos="0.008967 -1e-06 0" quat="0.5 0.5 -0.5 0.5" mass="0.392413" diaginertia="0.00023 0.000133 0.000133"/>
+          <joint name="waist_pitch_joint" axis="0 1 0" range="-0.314 0.314"/>
+          <body name="torso_link">
+            <inertial pos="-0.000188 0.000605 0.191827" quat="0.9999592974251336 0.0011032103281358352 0.00818920243577377 0.0036226210775024146" mass="10.1441" diaginertia="0.479863 0.455999 0.0666413"/>
+            <joint name="waist_roll_joint" axis="1 0 0" range="-0.488 0.488"/>
+            <body name="left_shoulder_pitch_link" pos="0.00329907 0.143032 0.241648" quat="0.9945219446707676 0.10452799418468972 0 0">
+              <inertial pos="0.003007 0.050014 6.2e-05" quat="0.7071452096441008 0.7064032094241234 0.02732500810091997 0.013910504123983432" mass="0.885896" diaginertia="0.00303104 0.00292896 0.000676999"/>
+              <joint name="left_shoulder_pitch_joint" axis="0 1 0" range="-3.08 2.04"/>
+              <body name="left_shoulder_roll_link" pos="-0.000499991 0.0495 0">
+                <inertial pos="0.000621 -0.000183 -0.078842" quat="0.7064009525161808 0.005874439605123937 0.0038692197399135303 0.7077769524236871" mass="0.706556" diaginertia="0.00549904 0.00540092 0.000539037"/>
+                <joint name="left_shoulder_roll_joint" axis="1 0 0" range="-0.061 2.993"/>
+                <body name="left_shoulder_yaw_link" pos="0.00122424 0 -0.121195" quat="0.9999955364600003 0 -0.002987818615020378 0">
+                  <inertial pos="0.010005 0.000179 -0.069477" quat="0.9964444410256208 0.0014427806385737133 0.07822363462172661 0.031264313837563694" mass="0.704662" diaginertia="0.00438693 0.00436694 0.00044713"/>
+                  <joint name="left_shoulder_yaw_joint" axis="0 0 1" range="-2.556 2.556"/>
+                  <body name="left_elbow_link" pos="0.014 0.000199986 -0.08295" quat="0.9999955364600003 0 0.002987818615020378 0">
+                    <inertial pos="-0.013174 0.003788 -0.080203" quat="0.9708675336707193 0.008372704602344946 -0.0764035419978337 -0.22695512475368726" mass="0.688008" diaginertia="0.0054008 0.00531735 0.000446844"/>
+                    <joint name="left_elbow_joint" axis="0 1 0" range="-2.3556 0"/>
+                    <body name="left_wrist_yaw_link" pos="-0.0132797 -9.75488e-05 -0.120576">
+                      <inertial pos="7.6e-05 0.007263 -0.030679" quat="0.9923844249814162 -0.1225070524627547 -0.002138960915994464 -0.012672805427036802" mass="0.360708" diaginertia="0.000612057 0.000527003 0.00018794"/>
+                      <joint name="left_wrist_yaw_joint" axis="0 0 1" range="-2.556 2.556"/>
+                      <body name="left_wrist_pitch_link" pos="0.000490001 0 -0.0819985" quat="0.9999955364301222 0 -0.0029878286149264714 0">
+                        <inertial pos="0.011479 0.002282 0.001703" quat="0.2587630065799552 0.6932110176273166 0.20226200514321946 0.6415530163137311" mass="0.292062" diaginertia="0.000178433 0.000138482 9.10855e-05"/>
+                        <joint name="left_wrist_pitch_joint" axis="0 1 0" range="-0.558 0.558"/>
+                        <body name="left_wrist_roll_link">
+                          <inertial pos="0.002935 -0.001499 -0.083026" quat="0.6063376827871148 0.02266498814253759 0.0055861970775135 0.7948645841569884" mass="0.30304" diaginertia="0.00278114 0.00266331 0.000205545"/>
+                          <joint name="left_wrist_roll_joint" axis="1 0 0" range="-1.571 0.724"/>
+                        </body>
+                      </body>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+            <body name="right_shoulder_pitch_link" pos="0.00330094 -0.143031 0.241648" quat="0.9945217367580873 -0.10452997233175622 0 0">
+              <inertial pos="0.002721 -0.050304 3.4e-05" quat="0.7067431387735202 0.7069671388175042 -0.014444802836329113 -0.02242650440358709" mass="0.885544" diaginertia="0.00303743 0.00294899 0.00067458"/>
+              <joint name="right_shoulder_pitch_joint" axis="0 1 0" range="-3.08 2.04"/>
+              <body name="right_shoulder_roll_link" pos="-5e-04 -0.0495 0" quat="0.9999999970353846 0 7.700149977172016e-05 0">
+                <inertial pos="0.000598 0.000185 -0.079928" quat="0.7075320646173153 0.001758160160568821 0.0037576103431741182 0.7066690645384994" mass="0.696963" diaginertia="0.00548904 0.0054003 0.000529664"/>
+                <joint name="right_shoulder_roll_joint" axis="1 0 0" range="-2.993 0.061"/>
+                <body name="right_shoulder_yaw_link" pos="5e-04 0 -0.1212">
+                  <inertial pos="0.010082 -0.000178 -0.069484" quat="0.9965314915581829 -0.0011760405801044677 0.07842973868696591 -0.027791713708793356" mass="0.704661" diaginertia="0.00438849 0.00436595 0.000445562"/>
+                  <joint name="right_shoulder_yaw_joint" axis="0 0 1" range="-2.556 2.556"/>
+                  <body name="right_elbow_link" pos="0.014 -2e-04 -0.08295">
+                    <inertial pos="-0.013517 -0.003463 -0.080438" quat="0.9732242929113432 -0.009381442823533113 -0.07828162356042248 0.2159130649833613" mass="0.687932" diaginertia="0.00542019 0.00534355 0.000444255"/>
+                    <joint name="right_elbow_joint" axis="0 1 0" range="-2.3556 0"/>
+                    <body name="right_wrist_yaw_link" pos="-0.014 9.75261e-05 -0.120694" quat="0.9999999998660591 0 0 1.636709999780778e-05">
+                      <inertial pos="0.000153 -0.006979 -0.032069" quat="0.9949717053300766 0.09964957048787304 -0.0006022548216367549 0.010045197025023505" mass="0.372787" diaginertia="0.00069604 0.000598539 0.000202421"/>
+                      <joint name="right_wrist_yaw_joint" axis="0 0 1" range="-2.556 2.556"/>
+                      <body name="right_wrist_pitch_link" pos="0 0 -0.0818" quat="0.9999999998660591 0 0 -1.636709999780778e-05">
+                        <inertial pos="0.012092 -0.002544 0.001781" quat="-0.2927628793168716 0.6822267187715366 -0.23599590271743506 0.6270267415261493" mass="0.279175" diaginertia="0.000171965 0.00013308 8.19541e-05"/>
+                        <joint name="right_wrist_pitch_joint" axis="0 1 0" range="-0.558 0.558"/>
+                        <body name="right_wrist_roll_link">
+                          <inertial pos="0.003056 0.00138 -0.082799" quat="0.7945750183076625 0.006821210157166297 0.02328430053648945 0.60668101397843" mass="0.303847" diaginertia="0.002781 0.00266288 0.000206121"/>
+                          <joint name="right_wrist_roll_joint" axis="1 0 0" range="-0.724 1.571"/>
+                        </body>
+                      </body>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+            <body name="head_yaw_link" pos="0.00834773 0 0.309397">
+              <inertial pos="-0.003139 0.001399 0.051838" quat="0.9999235778422342 -0.009114216152068803 0.0038434083773513 0.007416046869018947" mass="0.720047" diaginertia="0.0038613 0.00323157 0.00110213"/>
+              <joint name="head_yaw_joint" axis="0 0 1" range="-0.366 0.366"/>
+              <body name="head_pitch_link" pos="0 0 0.0889">
+                <inertial pos="0.003033 -6e-05 0.004395" quat="0.6955728827410288 -0.16242097261923716 -0.14519797552267252 0.6846278845861256" mass="0.999287" diaginertia="0.0035988 0.00298179 0.00259841"/>
+                <joint name="head_pitch_joint" axis="0 1 0" range="-0.3838 0.3838"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
