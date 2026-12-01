@@ -2,7 +2,7 @@
 
 适用基线为原厂 `lx2501_3_t2d5`。CPGTeleCon 每 10 ms 计算双腿 12 轴和腰 pitch/roll 的位置目标，腰 yaw 与头部做位置保持。双臂 14 轴每 2 ms 计算 Pinocchio 重力前馈和软件 PD 力矩，同一节点统一发布各组 HAL 命令。
 
-本包用于在 PC2 上构建和离线验证，以及准备真机适配。随包节点仍使用仿真启动和退出逻辑。带电接管前需完成下文的真机适配和台架验证。仿真验证记录见仓库的[浮动基座站立与双臂力矩实验](../docs/x2-hal-stand-arm-torque.md)。
+本包用于在 PC2 上构建和离线验证，以及准备真机适配。随包节点仍使用仿真启动和退出逻辑。带电接管前需完成下文的真机适配和台架验证。 [浮动基座站立与双臂力矩实验](experiments/mc_stand/x2-hal-stand-arm-torque.md)
 
 右臂 MOB-Net 的板端只读采集、MCAP 回放和算法自检使用独立目录，可单独复制到 PC2。[采集与自检说明](experiments/x2_mob_net/README.md)
 
@@ -82,7 +82,7 @@ print("ONNX、Pinocchio 和 31 轴命令计算通过")
 PY
 ```
 
-随后使用板端实际 ROS 域和 DDS 配置。用 `ros2 topic info --verbose` 查看腿、腰、头、双臂的 `/aima/hal/joint/<组>/{state,command}` 及 `/aima/hal/imu/torso/state`，录制一段原厂站立。核对端点、QoS、关节名称和顺序、头部有效轴、IMU 坐标、源时间戳及各组反馈延迟。仓库的历史真机录制可作对照。 [关节接口](https://x2-aimdk.agibot.com/en/latest/Interface/control_mod/joint_control.html) · [IMU 接口](https://x2-aimdk.agibot.com/en/latest/Interface/hal/sensor.html) · [历史录制说明](../data/20261120_142431/restored_aimdk/README.md)
+随后使用板端实际 ROS 域和 DDS 配置。用 `ros2 topic info --verbose` 查看腿、腰、头、双臂的 `/aima/hal/joint/<组>/{state,command}` 及 `/aima/hal/imu/torso/state`，录制一段原厂站立。核对端点、QoS、关节名称和顺序、头部有效轴、IMU 坐标、源时间戳及各组反馈延迟。历史真机记录的读回结果可作对照。 [关节接口](https://x2-aimdk.agibot.com/en/latest/Interface/control_mod/joint_control.html) · [IMU 接口](https://x2-aimdk.agibot.com/en/latest/Interface/hal/sensor.html) · [历史录制读回](experiments/x2_mob_net/README.md#本次打包验证)
 
 ### 3. 补齐真机入口和交接逻辑
 
