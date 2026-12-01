@@ -12,7 +12,27 @@
     "legs",
     "hands",
     "imu_chest",
-    "imu_pelvis"
+    "imu_pelvis",
+    "arm_commands",
+    "head_commands",
+    "waist_commands",
+    "leg_commands",
+    "hand_commands"
+  ],
+  "teleop": [
+    "head_joints",
+    "arms",
+    "waist",
+    "legs",
+    "hands",
+    "imu_chest",
+    "imu_pelvis",
+    "arm_commands",
+    "head_commands",
+    "waist_commands",
+    "leg_commands",
+    "hand_commands",
+    "xr_raw"
   ],
   "manipulation": [
     "arms",

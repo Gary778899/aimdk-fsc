@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cctype>
+#include <exception>
 #include <fstream>
 #include <set>
 #include <stdexcept>
@@ -355,17 +356,28 @@ void DataCollectionNode::stop_recording()
     }
   }
   // 门控关闭之后再排空，避免在接收锁内等待磁盘 I/O。
-  // 只有排空、关闭和摘要写入成功返回后才输出停止日志；异常仍交给调用者报告。
-  const auto summary = writer_->stop();
-  const auto path = summary.at("session_dir").get<std::string>();
-  if (path.empty()) {
-    RCLCPP_INFO(get_logger(), "Recording already stopped: no session has been started");
-    return;
+  Json summary;
+  std::exception_ptr stop_error;
+  try {
+    summary = writer_->stop();
+  } catch (const std::exception &) {
+    stop_error = std::current_exception();
+    summary = writer_->status();
   }
-  const auto raw_counts = summary.at("raw").dump();
-  RCLCPP_INFO(get_logger(), "Recording %s: %s; raw=%s; data_complete=%s",
-    already_closed ? "already stopped" : "stopped", path.c_str(), raw_counts.c_str(),
-    summary.at("data_complete").get<bool>() ? "true" : "false");
+  const auto & anchors = summary.at("clock_anchors");
+  if (!already_closed && anchors.contains("gate_opened") && anchors.contains("gate_closed")) {
+    const auto opened = anchors.at("gate_opened").at("monotonic_before_ns").get<int64_t>();
+    const auto closed = anchors.at("gate_closed").at("monotonic_before_ns").get<int64_t>();
+    const auto seconds = static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(
+      std::chrono::nanoseconds(closed - opened)).count());
+    const auto path = summary.at("session_dir").get<std::string>();
+    const bool success = !stop_error && summary.at("complete").get<bool>();
+    RCLCPP_INFO(get_logger(), "保存路径 %s | 采集时长 %02lld:%02lld:%02lld | 结果 %s",
+      path.c_str(), seconds / 3600, seconds / 60 % 60, seconds % 60, success ? "成功" : "失败");
+  }
+  if (stop_error) {
+    std::rethrow_exception(stop_error);
+  }
 }
 
 Json DataCollectionNode::status()

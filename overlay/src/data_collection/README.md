@@ -20,7 +20,7 @@ source /home/agi/aimdk-fsc/install/local_setup.bash
 
 ### 统一启动与来源选择
 
-终端 A 启动采集器并保持运行。以下为全身反馈和 IMU 的无图像录制。
+终端 A 启动采集器并保持运行。以下为全身反馈、HAL 指令和 IMU 的无图像录制。
 
 ```bash
 ros2 launch data_collection data_collection.launch.py \
@@ -38,7 +38,8 @@ ros2 launch data_collection data_collection.launch.py \
 | `profile` | 采集内容 |
 | --- | --- |
 | `upper_body`（默认） | 双臂、夹爪反馈及胸部、骨盆 IMU |
-| `whole_body_imu` | 头部、双臂、腰、双腿、夹爪反馈及胸部、骨盆 IMU |
+| `whole_body_imu` | 头部、双臂、腰、双腿、夹爪反馈及对应 HAL 指令，另含胸部和骨盆 IMU |
+| `teleop` | `whole_body_imu` 加 PICO 原始回调 `xr_raw` |
 | `whole_body_commands` | 头部、双臂、腰、双腿、夹爪的 HAL 指令 |
 | `manipulation` | 双臂、夹爪反馈、HAL 手臂指令、头部 RGBD、双腕 RGB |
 | `camera_check` | 头部 RGBD、双腕 RGB |
@@ -305,6 +306,8 @@ bash scripts/build_overlay.sh remote_control aimdk_functions data_collection
 ## 会话控制与状态
 
 START／STOP 成功返回 ACK，失败返回 ERROR。录制中重复 START 保持原会话；正常停止后重复 STOP 幂等。START 的 ACK 表示存储初始化完成，需查看 STATUS 确认各来源实际有数据。STOP 关闭接收门、排空队列、关闭 MCAP 并保存摘要后返回；节点继续等待下一次 START。
+
+采集结束时，launch 终端摘要显示保存路径、采集时长（`HH:MM:SS`）和结果。时长从接收门打开计至关闭，结果采用下文的 `complete`。
 
 STATUS 包含 `recording_enabled`、会话目录、队列条数／序列化消息字节数及峰值。`raw` 按话题包含 submitted／written／dropped、接收字节数、首末接收时间、首末源时间、实际接收频率和最近消息描述；在线状态额外提供单调接收年龄。图像描述保存分辨率、编码、步长和大小端标记。字节统计仅计序列化消息，不包含队列对象、DDS 缓冲和压缩器内存；队列容量仍按条数限制。
 
