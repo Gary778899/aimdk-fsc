@@ -23,7 +23,6 @@ deploy_root="$project_root/deploy/deploy_real"
 container_python=/usr/bin/python3
 wheel_dir="$project_root/build/cpgtelecon-wheelhouse"
 package_dir="$project_root/build/cpgtelecon-python"
-underlay_install="${AIMDK_UNDERLAY_INSTALL:-/home/agi/aimdk/install}"
 requirements=("onnxruntime==1.22.1" "numpy==1.26.4" "PyYAML==6.0.2")
 
 "$container_python" - <<'PY'
@@ -51,18 +50,7 @@ if [[ "$mode" == setup || "$mode" == install ]]; then
         --target "$package_dir" --no-index --find-links "$wheel_dir" \
         --only-binary=:all: "${requirements[@]}"
 fi
-if [[ ! -d "$package_dir" ]]; then
-    echo '未找到工作区推理依赖，请先运行 setup 或 install。' >&2
-    exit 1
-fi
-
-if [[ -n "${ROS_DISTRO:-}" && "$ROS_DISTRO" != humble ]]; then
-    echo '请在 Humble 容器终端核验。' >&2
-    exit 1
-fi
-source /opt/ros/humble/setup.bash
-source "$underlay_install/setup.bash"
-export PYTHONPATH="$package_dir${PYTHONPATH:+:$PYTHONPATH}"
+source "$project_root/scripts/aimdk_python_env.sh"
 (cd -- "$deploy_root" && sha256sum --strict -c SHA256SUMS)
 
 "$container_python" - "$deploy_root/cpgtelecon" "$package_dir" <<'PY'
@@ -107,4 +95,5 @@ print(f"通过 | ONNX Runtime {ort.__version__} | NumPy {np.__version__} | PyYAM
 print(f"CPUExecutionProvider 已运行原厂策略，连续两拍 14 轴目标角有限 | Python {sys.executable}")
 PY
 
-printf '加载 Humble 和 AimDK 后，在推理终端执行：\nexport PYTHONPATH=%q${PYTHONPATH:+:$PYTHONPATH}\n' "$package_dir"
+printf '在推理终端加载环境：\nsource %q\n' \
+    "$project_root/scripts/aimdk_python_env.sh"

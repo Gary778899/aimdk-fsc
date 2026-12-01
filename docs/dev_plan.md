@@ -18,6 +18,26 @@
 
 日常同步排除 `.git`。
 
+## PC2 容器 Python 环境
+
+2026-12-01 在 PC2 的 ARM64 Humble 容器中，`py_examples get_mc_action` 导入 `aimdk_msgs` 时命中了 `/usr/local/lib/python3.10/dist-packages/` 中的 NumPy 1.26.4。该安装缺少 `numpy.libs/`，C 扩展加载 OpenBLAS 失败。采用工作区依赖配置的站立终端能够运行 `py_examples`。现场全局 pip 重装遇到只读目标路径，回滚后 `dpkg -V python3-numpy` 报告系统 NumPy 1.21.5 文件缺失。同版本 apt 重装在解包时也失败，系统包恢复待验证。
+
+环境脚本使用 CPGTeleCon 已装入 `build/cpgtelecon-python/` 的依赖。目录缺失时，在板端从 wheel 缓存执行 `bash /home/agi/aimdk-fsc/scripts/setup_cpgtelecon_runtime.sh install`。 [依赖安装与部署用法](../deploy/README.md#实机只读推理资产)
+
+通过 **推送 → 工作区** 同步脚本后，在容器 Bash 中执行 `source /home/agi/aimdk-fsc/scripts/aimdk_python_env.sh`，为当前终端加载 Humble、AimDK 和工作区依赖。要让当前用户的新 Bash 终端自动加载，将同一行加入 `~/.bashrc` 一次。 [环境入口](../scripts/aimdk_python_env.sh)
+
+```bash
+printf '\nsource /home/agi/aimdk-fsc/scripts/aimdk_python_env.sh\n' >> ~/.bashrc
+```
+
+加载后沿用 `ros2 run <包名> <可执行名> [参数...]`。例如查询当前运控模式：
+
+```bash
+ros2 run py_examples get_mc_action
+```
+
+运行自研包时，在上述环境后执行 `source /home/agi/aimdk-fsc/install/local_setup.bash`。已有自研包构建产物时，可将这行也加入 `~/.bashrc`，放在环境脚本之后。站立推理脚本和 SDK 示例可共用同一终端环境。新入口已通过本地 Bash 语法检查，PC2 调用待验证。 [自研包构建与环境](../README.md#2-容器内构建与验证)
+
 ## 数据采集与示教闭环
 
 | 已有证据 | 支持的结论 |

@@ -17,12 +17,10 @@ bash scripts/setup_cpgtelecon_runtime.sh
 
 脚本使用 ARM64 Humble 容器的 `/usr/bin/python3`，将 CPU ONNX Runtime、NumPy、PyYAML 及依赖安装到工作区的 `build/cpgtelecon-python/`。核验会检查依赖加载位置、部署清单和 ROS 消息序列化，并用原厂 ONNX 计算两拍，确认 14 轴输出有限。`download` 将 wheel 缓存到 `build/cpgtelecon-wheelhouse/`，`install` 从缓存离线安装并核验，`check` 复检已有环境。 [板端脚本](../scripts/setup_cpgtelecon_runtime.sh) · [阶段五验收条件](../docs/dev_mob-net.md)
 
-在每个运行板端脚本的终端中，先加载 ROS、AimDK 和工作区 Python 依赖，再进入部署目录。
+运行板端脚本前，在当前 Bash 加载 Humble、AimDK 和工作区 Python 依赖，再进入部署目录。 [新终端配置](../docs/dev_plan.md#pc2-容器-python-环境)
 
 ```bash
-source /opt/ros/humble/setup.bash
-source /home/agi/aimdk/install/setup.bash
-export PYTHONPATH="/home/agi/aimdk-fsc/build/cpgtelecon-python${PYTHONPATH:+:$PYTHONPATH}"
+source /home/agi/aimdk-fsc/scripts/aimdk_python_env.sh
 cd /home/agi/aimdk-fsc/deploy/deploy_real
 ```
 
