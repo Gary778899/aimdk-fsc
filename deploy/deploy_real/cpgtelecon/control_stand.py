@@ -21,10 +21,11 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
 import yaml
 
-from cpgtelecon import CPGTeleCon
+from cpgtelecon import CPGTeleCon, validate_stand_policy
 from infer_stand import (
     ASSET_DIR, NS_PER_MS, NS_PER_SECOND, POLICY_PERIOD_S, Feedback, InferenceNode,
-    asset_provenance, infer_observation, load_arm_reference, observation_tick,
+    add_inference_arguments, asset_provenance, infer_observation, load_arm_reference,
+    observation_tick,
 )
 
 
@@ -156,8 +157,7 @@ def run_policy(connection, config, model, arm_reference_path):
     with connection:
         try:
             policy = CPGTeleCon(config, model)
-            if policy.history.shape != (10, 85):
-                raise ValueError("站立策略历史须为 10×85")
+            validate_stand_policy(policy)
             arm_reference = load_arm_reference(arm_reference_path, policy.joint_names[-8:])
             connection.send({"record_type": "worker_ready", "model": asset_provenance(policy.model_path)})
             while True:
@@ -655,11 +655,7 @@ def arguments():
     parser.add_argument("--collection-session", type=Path,
                         help="Ctrl+C 时自动停止的采集会话，填写 STATUS 返回的 session_dir 绝对路径")
     parser.add_argument("--control-config", type=Path, required=True, help="接管组与逐轴增益 YAML")
-    parser.add_argument("--config", type=Path, default=ASSET_DIR / "rl/cpgtelecon_config.yaml")
-    parser.add_argument("--model", type=Path, help="覆盖策略 YAML 中的 ONNX")
-    parser.add_argument("--arm-reference", type=Path, default=ASSET_DIR / "arm_reference.yaml")
-    parser.add_argument("--max-receive-age-ms", type=float, required=True, help="四路输入最大接收年龄（ms）")
-    parser.add_argument("--max-source-skew-ms", type=float, required=True, help="四路源时间最大跨度（ms）")
+    add_inference_arguments(parser, timing_required=True)
     parser.add_argument("--imu-hold-ms", type=float, default=0.0,
                         help="仅 IMU 短时停滞时可复用的样本年龄上限（ms，默认 0 禁用）")
     parser.add_argument("--wait", type=float, default=30.0, help="启动时查询模式及随后等待接管各自的时限（秒）")

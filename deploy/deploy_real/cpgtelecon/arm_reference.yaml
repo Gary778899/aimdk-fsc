@@ -1,4 +1,4 @@
-# 固定手臂参考角，单位 rad。按策略 BaseConfig.seq 的最后八轴取值。
+# 静止站立时固定手臂参考角，单位 rad。按策略 BaseConfig.seq 的最后八轴取值。
 position_rad:
   left_shoulder_pitch_joint: 0.4
   left_shoulder_roll_joint: 0.0

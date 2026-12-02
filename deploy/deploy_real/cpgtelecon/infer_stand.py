@@ -20,7 +20,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Imu
 import yaml
 
-from cpgtelecon import CPGTeleCon
+from cpgtelecon import CPGTeleCon, validate_stand_policy
 
 
 ASSET_DIR = Path(__file__).resolve().parent
@@ -98,20 +98,29 @@ class InferenceNode(Node):
         self.feedback[source] = Feedback(values, stamp_ns, receive_ns, issue, header.frame_id)
 
 
-def arguments():
-    """读取日志路径、采样时长和可选的资产路径及时序门槛。"""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True, help="新建的推理日志 JSONL")
-    parser.add_argument("--seconds", type=float, default=10.0, help="采样时长（秒，默认 10）")
+def add_inference_arguments(parser, *, timing_required=False):
+    """向 parser 添加策略资产与四路输入时序参数。
+
+    timing_required 为真时两个时序门槛设为必填；资产参数与时序门槛语义在
+    只读与控制入口中一致。
+    """
     parser.add_argument("--config", type=Path, default=ASSET_DIR / "rl/cpgtelecon_config.yaml",
                         help="策略 YAML 路径")
     parser.add_argument("--model", type=Path, help="覆盖策略 YAML 指定的 ONNX 路径")
     parser.add_argument("--arm-reference", type=Path, default=ASSET_DIR / "arm_reference.yaml",
                         help="固定手臂参考 YAML 路径")
-    parser.add_argument("--max-receive-age-ms", type=float,
+    parser.add_argument("--max-receive-age-ms", type=float, required=timing_required,
                         help="任一路反馈允许的最大本机接收年龄（ms）")
-    parser.add_argument("--max-source-skew-ms", type=float,
+    parser.add_argument("--max-source-skew-ms", type=float, required=timing_required,
                         help="四路反馈源时间允许的最大跨度（ms，适用于同一源时基）")
+
+
+def arguments():
+    """读取日志路径、采样时长和可选的资产路径及时序门槛。"""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True, help="新建的推理日志 JSONL")
+    parser.add_argument("--seconds", type=float, default=10.0, help="采样时长（秒，默认 10）")
+    add_inference_arguments(parser)
     args = parser.parse_args()
     if not math.isfinite(args.seconds) or args.seconds <= 0.0:
         parser.error("--seconds 必须为有限正数")
@@ -309,13 +318,7 @@ def main():
     """
     args = arguments()
     policy = CPGTeleCon(args.config.resolve(), args.model)
-    input_joints = set(policy.joint_names)
-    output_joints = set(policy.action_names)
-    if (len(policy.joint_names) != 23 or len(input_joints) != 23
-            or len(policy.action_names) != 14 or len(output_joints) != 14
-            or not output_joints <= input_joints or policy.history.shape != (10, 85)
-            or policy.dt != POLICY_PERIOD_S):
-        raise ValueError("站立策略须提供 23 个独立输入轴、14 个对应输出轴、10×85 观测栈和 0.01 秒周期")
+    validate_stand_policy(policy)
     arm_reference = load_arm_reference(args.arm_reference, policy.joint_names[-8:])
     header = metadata(args, policy, arm_reference)
     args.output.parent.mkdir(parents=True, exist_ok=True)

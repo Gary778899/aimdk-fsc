@@ -35,6 +35,22 @@ def projected_gravity(quaternion_wxyz, roll_offset, pitch_offset):
     ])
 
 
+def validate_stand_policy(policy):
+    """校验站立策略的输入输出轴数、观测栈与周期，不满足时抛出 ValueError。
+
+    policy 为已构造的 CPGTeleCon 实例，要求 23 个独立输入轴、14 个输出轴且输出
+    属于输入、10×85 观测栈和 0.01 秒周期。
+    """
+    input_joints = set(policy.joint_names)
+    output_joints = set(policy.action_names)
+    if (len(policy.joint_names) != 23 or len(input_joints) != 23
+            or len(policy.action_names) != 14 or len(output_joints) != 14
+            or not output_joints <= input_joints
+            or policy.history.shape != (10, 85)
+            or policy.dt != 0.01):
+        raise ValueError("站立策略须提供 23 个独立输入轴、14 个对应输出轴、10×85 观测栈和 0.01 秒周期")
+
+
 class CPGTeleCon:
     """用原厂 ONNX 从 10 帧观测推理腿腰 14 轴静止站立目标。"""
 

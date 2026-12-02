@@ -6,7 +6,7 @@
 
 | 入口 | 当前可验证的内容 | 实机部署缺口 |
 | --- | --- | --- |
-| `infer_stand.py`、`publish_test_feedback.py` | PC2 隔离 DDS 合成测试和实机只读推理已验证，输出 14 轴策略目标 | 实机基线见阶段五。 [板端操作](../deploy/README.md#实机只读推理资产) |
+| `infer_stand.py` | PC2 实机只读推理已验证，输出 14 轴策略目标 | 实机基线见阶段五。 [板端操作](../deploy/README.md#实机只读推理资产) |
 | `control_stand.py` | 已完成实机接管、零速站立、上半身手推扰动和阻尼交还 | 实测 HAL 发布频率低于设计节拍。 [实机工装控制](../deploy/README.md#实机工装控制) |
 | `analyze_stand.py`、`compare_hal_effort.py` | 已完成首个实机试次的逐轴限位、原厂命令对照和 `effort` 对账 | `effort` 的物理来源与传动侧待核实。 [分析命令](../deploy/README.md#实机只读推理及分析) |
 | `x2_hal_stand` | `stand` 是完整 31 轴控制器的隔离仿真入口，可运行双臂软件 PD 和 Pinocchio 重力前馈 | 含重力前馈的完整控制器需独立实测。 [仿真控制节点](../deploy/experiments/mc_stand/x2_hal_stand/x2_hal_stand/stand_node.py) |

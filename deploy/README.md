@@ -24,21 +24,6 @@ source /home/agi/aimdk-fsc/scripts/aimdk_python_env.sh
 cd /home/agi/aimdk-fsc/deploy/deploy_real
 ```
 
-### 隔离 DDS 合成输入验收
-
-两个终端都按上文加载环境。选取与实机 DDS 域不同、专用于测试的非零域。以下以 `89` 为例。先在终端 A 启动只读推理，再在终端 B 启动合成反馈。
-
-```bash
-# 终端 A
-ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=89 /usr/bin/python3 cpgtelecon/infer_stand.py \
-  --seconds 30 --output /tmp/stand-synthetic.jsonl
-
-# 终端 B
-ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=89 /usr/bin/python3 cpgtelecon/publish_test_feedback.py --seconds 5
-```
-
-推理日志使用新文件名。检查四路源时间持续推进、首个有效推理标记 `warmup=true`、后续有效推理包含 14 个有限目标角。发现和收尾阶段的空拍也写入日志。
-
 ### 实机只读推理及分析
 
 在加载板端实际 DDS 配置的终端中运行，原厂 MC 保持控制。记录保存在工作区 `data/stand_inference/`，和原始 MCAP 一起下载便于按源时间对账。
