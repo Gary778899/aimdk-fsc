@@ -41,7 +41,6 @@ WORKSPACE_EXCLUDES = (
     "*.pyc",
     "*.md",
     ".pytest_cache/",
-    "/src/locomotion_wrapper/",
 )
 
 

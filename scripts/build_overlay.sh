@@ -4,7 +4,7 @@ set -eo pipefail
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
     echo '用法：bash scripts/build_overlay.sh [aimdk_test remote_control aimdk_functions data_collection]'
-    echo '不传包名时构建上述四个包；locomotion_wrapper 不参与构建。'
+    echo '不传包名时构建上述四个包。'
     echo '首次构建遥操入口时同时选择 remote_control aimdk_functions。'
     echo '默认使用 --symlink-install；已有 Python 模块修改后同步并重启命令即可生效。'
     echo 'AIMDK_UNDERLAY_INSTALL：固定 underlay 安装目录，默认 /home/agi/aimdk/install。'

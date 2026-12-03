@@ -74,7 +74,7 @@ data/experiments/peg_in_hole/20261119_143025_rep01/
 |---|---|
 | remote_control 与 aimdk_functions | 保持 XR 输入、Grip 和映射与 AimDK 解耦，机器人 IK 和执行留在 aimdk_functions。现场入口现在从两个命令模块导入 Recorder 和 replay_frames。把这两段共用逻辑各自移到所属包的普通模块，现有命令继续调用，复用 Grip 边沿、双侧联合提交、空解恢复的现有回归用例。 现场入口 (overlay/src/functions/aimdk_functions/upper_body_teleop_observe.py:11) · 共用帧处理 (overlay/src/functions/aimdk_functions/upper_body_teleop_replay.py:113) |
 | data_collection 与腕部相机 | 采集入口和独立相机入口已经共用设备配置，但各自组装序列号、命名空间和驱动参数。让配置所属包提供一处参数构造，采集入口继续决定启用哪侧、哪类流，并保存生效配置。MCAP 保存原始 ROS 消息，控制日志保留映射、IK、调度和实际使用的反馈快照，用共同实验编号关联。 采集启动 (overlay/src/data_collection/launch/data_collection.launch.py:43) · 独立相机启动 (overlay/src/functions/launch/wrist_cameras.launch.py:13) |
-| aimdk_test 与 locomotion_wrapper | aimdk_test 继续承载独立的头部实验和上肢只读诊断，两个入口的规模用现有包足够。locomotion_wrapper 当前是未部署的标准 ROS 状态适配，默认配置面向腿部观测。等全身策略或其他消费者明确需要标准话题后，再决定启用范围和验证条件。 实验入口 (overlay/src/test/setup.py:22) · 观测包范围 (overlay/src/locomotion_wrapper/README.md:3) |
+| aimdk_test | 保留独立的头部实验和上肢只读诊断入口。 [实验入口](../../overlay/src/test/setup.py#L22) |
 
 ## 三、优先处理的代码和流程细节
 

@@ -44,7 +44,6 @@
 | 自研实验工具 | `overlay/src/test/` → `aimdk_test` | 头部实验与上肢命令只读诊断。入口为 `aimdk_test/head_test.py`、`upper_body_command_watch.py`；`head_test_core.py` 为无 ROS 导入的校验／算法核心，`head_test_diagnostics.py` 提供实验 JSONL 日志。这里的 `test` 是业务包目录，不是全工作区单元测试目录。 |
 | 自研功能命令 | `overlay/src/functions/` → `aimdk_functions` | 独立实用功能：`volume_control.py`（音量／静音）、`upper_body_control.py`（URS 下单臂／双臂关节、TCP及夹爪控制）。统一规划在 `upper_body_control_core.py`，执行在 `upper_body_execution.py`，反馈校验复用 `dual_arm_control_core.py`，日志在 `upper_body_diagnostics.py`；不依赖测试包，也不作为所有公共代码的汇总包。 |
 | 自研遥操输入 | `overlay/src/remote_control/` → `remote_control` | XR完整帧、SDK输入、Grip会话、坐标映射和输入日志；不依赖AimDK。机器人双臂IK与执行适配保留在`aimdk_functions`。 |
-| 自研只读观测 | `overlay/src/locomotion_wrapper/` → `locomotion_wrapper` | 厂商关节状态聚合与标准 IMU 校验转发，不含运动控制或策略推理。节点在 `src/hardware_wrapper_node.cpp`，纯校验在 `include/locomotion_wrapper/state_validation.hpp`，配置在 `config/`，启动在 `launch/`，校验测试在 `test/`；`joint_watch.py` 仅监视标准关节状态。本轮不参与同步或构建。 |
 | 自研数据采集 | `overlay/src/data_collection/` → `data_collection` | 按配置只读订阅 SDK 反馈、HAL 手臂指令、IMU、头部 RGBD 与腕部图像，统一保存压缩 MCAP，通过 ZeroMQ START／STOP／STATUS 控制录制。节点在 `src/data_collection_node.cpp`；`launch/data_collection.launch.py` 统一启动采集器及所选腕部驱动。 |
 
 新增 `aimdk_test`／`aimdk_functions` 命令时，将模块放在相应 Python 包中，在各自 `setup.py` 的 `console_scripts` 注册，并在 `package.xml` 声明依赖；命令使用 ROS 2 包名，而非外层目录名，如 `ros2 run aimdk_test head_test`。
@@ -56,7 +55,7 @@
 ### 包边界与构建范围
 
 - 自研业务不依赖官方示例作为公共库，不向 `aimdk_msgs`、`ruckig` 或 `robotop` 混入实验业务。公共逻辑先在实际使用的包内整理；不要仅为目录分类新建包或搬动源码。
-- 自研包在机器人 Humble 容器内通过 `bash scripts/build_overlay.sh [包名...]` 构建，默认加载 `/home/agi/aimdk/install/setup.bash`，可由 `AIMDK_UNDERLAY_INSTALL` 指定实际安装目录。入口使用 `--base-paths src --packages-select`，仅允许 `aimdk_test`、`remote_control`、`aimdk_functions`、`data_collection`，不构建厂商包或 `locomotion_wrapper`；不使用 `--packages-up-to` 将厂商依赖纳入构建。目录改名或依赖整理需同时核查入口、导入、日志路径探测和安装来源；仅推送代码不会清理受同步排除保护的旧安装产物。
+- 自研包在机器人 Humble 容器内通过 `bash scripts/build_overlay.sh [包名...]` 构建，默认加载 `/home/agi/aimdk/install/setup.bash`，可由 `AIMDK_UNDERLAY_INSTALL` 指定实际安装目录。入口使用 `--base-paths src --packages-select`，仅允许 `aimdk_test`、`remote_control`、`aimdk_functions`、`data_collection`，不构建厂商包；不使用 `--packages-up-to` 将厂商依赖纳入构建。目录改名或依赖整理需同时核查入口、导入、日志路径探测和安装来源；仅推送代码不会清理受同步排除保护的旧安装产物。
 
 ### 上肢实验与反馈
 
@@ -68,14 +67,14 @@
 
 实现细节见 [功能包说明](overlay/src/functions/README.md)、[实验包说明](overlay/src/test/README.md)。
 
-### 观测与采集语义
+### 数据采集语义
 
-- 观测与采集保持只读，不触发运动或切换模式；采集器独立订阅 SDK 原始反馈，不依赖观测包。
+- 采集器只读订阅 SDK 原始反馈和指令话题。
 - 配置必须匹配实际消息结构、话题、完整关节名称和传感器位置，不能仅改类型字符串或打开开关便宣称支持新输入；消费者按名称映射，不假定数组顺序。
 - 区分源时间、接收时间和硬件同步；保留分析所需的原始错误、夹爪、模式和命令记录，不以标准消息替代。
 - `START` 的 `ACK` 仅表示 writer 初始化成功；采集成功需以有效样本及读回验证为依据。数据目录须明确持久化位置和同步保护，不能假定工作区内 `rosbags/` 安全。
 
-配置与数据格式细节见 [观测包说明](overlay/src/locomotion_wrapper/README.md)、[采集说明](overlay/src/data_collection/README.md)。
+配置与数据格式细节见 [采集说明](overlay/src/data_collection/README.md)。
 
 ## Codex 执行要求
 

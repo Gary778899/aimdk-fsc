@@ -10,7 +10,7 @@ underlay/
   version、topics_and_services、run_docs.sh、docs/cn/
   extra/       # 强化学习参考工程及补充模型，忽略Git、不同步、不构建
 overlay/
-  src/functions、remote_control、test、data_collection、locomotion_wrapper
+  src/functions、remote_control、test、data_collection
 realsense_ws/
   src/realsense-ros-4.56.4/  # RealSense 驱动独立工作空间
 scripts/       # 构建入口及本地远程清理工具
@@ -24,7 +24,6 @@ data/、log/、exports/
 本地 `underlay/` 仅保留 SDK 副本供查阅，不参与日常同步。
 其中 `extra/` 保留 `COLCON_IGNORE`，当前厂商包和自研包均不以它作为构建或运行依赖。
 固定 SDK 和本地副本应保持版本对应，升级 SDK 时重新核对并构建 underlay。
-`locomotion_wrapper` 保留在本地 overlay 中，本轮不推送、不构建。
 `realsense_ws` 在本地与机器人端均保持同名目录；第三方源码从
 `docker/vendor/realsense-ros-4.56.4.tar.gz` 恢复，不纳入 Git，构建和安装产物也不纳入 Git。
 与固定 underlay 一样，RealSense 工作空间不参与日常同步和清理。
@@ -46,7 +45,7 @@ data/、log/、exports/
 机器人 `aimdk-fsc/src/`，将根目录 `scripts/`、`docker/`、`deploy/deploy_real/` 映射到同名路径。
 实机部署文件统一放入 `deploy/deploy_real/`，各级 Markdown 文件由 `*.md` 排除规则过滤。 [实机部署资产](deploy/README.md#实机只读推理资产)
 沿用 `--delete`，只清理上述目标目录中本地已不存在且未被排除规则保护的内容。
-排除 `docker/vendor/`、数据、日志、构建产物和 `src/locomotion_wrapper/` 等，
+排除 `docker/vendor/`、数据、日志和构建产物等，
 不使用 `--delete-excluded`。受保护的旧安装产物不会因推送自动清理。
 
 ### 2. 容器内构建与验证
@@ -88,7 +87,7 @@ XR输入、会话与坐标映射见[遥操输入包说明](overlay/src/remote_co
 
 入口 [build_overlay.sh](scripts/build_overlay.sh) 默认加载
 `/home/agi/aimdk/install/setup.bash`；通过环境变量 `AIMDK_UNDERLAY_INSTALL` 可指定其他安装目录。
-它使用 `--base-paths src --packages-select`，不递归构建厂商包，不接受 locomotion 或其他包名。
+它使用 `--base-paths src --packages-select`，仅接受上述四个包名。
 默认启用 `--symlink-install`。首次构建成功后，修改 `aimdk_test`、`remote_control`、`aimdk_functions`
 已有 Python 模块，只需推送工作区并重启对应命令；运行中的进程需先退出再同步。
 新增、删除模块，修改 `setup.py`、命令入口、依赖或安装资源，以及修改 C++ 代码后，重新构建对应包。
