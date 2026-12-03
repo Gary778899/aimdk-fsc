@@ -29,6 +29,8 @@ from infer_stand import (
 )
 
 
+DATA_ROOT = Path("/home/agi/aimdk-fsc/data")
+COLLECTION_COMMAND = ("ros2", "run", "data_collection", "collection_control")
 HAL_PERIOD_NS = 2 * NS_PER_MS
 HOLD_NS = 100 * NS_PER_MS
 POLICY_PERIOD_NS = round(POLICY_PERIOD_S * NS_PER_SECOND)
@@ -468,16 +470,21 @@ def wait_for_takeover(node, channel, args, log, mode_client):
     raise RuntimeError("等待接管超时，检查模式、HAL 端点、反馈和策略输出")
 
 
+def collection_status():
+    """返回默认采集端点的 STATUS 字典，请求失败或应答格式错误时抛出异常。"""
+    reply = subprocess.run(
+        [*COLLECTION_COMMAND, "STATUS"], check=True, capture_output=True, text=True, start_new_session=True,
+    )
+    status = json.loads(reply.stdout)
+    if not isinstance(status, dict):
+        raise ValueError("采集 STATUS 应答必须是 JSON 对象")
+    return status
+
+
 def stop_collection(session_dir, log):
     """查询采集状态，session_dir 匹配且正在录制时发送 STOP，通过 log 记录结果。"""
-    command = ["ros2", "run", "data_collection", "collection_control"]
     try:
-        reply = subprocess.run(
-            [*command, "STATUS"], check=True, capture_output=True, text=True, start_new_session=True,
-        )
-        status = json.loads(reply.stdout)
-        if not isinstance(status, dict):
-            raise ValueError("采集 STATUS 应答必须是 JSON 对象")
+        status = collection_status()
         active_session = status.get("session_dir")
         if status.get("recording_enabled") is not True:
             message = "采集器当前未在录制，跳过 STOP。"
@@ -485,7 +492,7 @@ def stop_collection(session_dir, log):
             message = f"当前采集会话 {active_session} 与绑定会话 {session_dir} 不匹配，跳过 STOP。"
         else:
             subprocess.run(
-                [*command, "STOP"], check=True, capture_output=True, text=True, start_new_session=True,
+                [*COLLECTION_COMMAND, "STOP"], check=True, capture_output=True, text=True, start_new_session=True,
             )
             message = f"采集会话 {session_dir} 的 STOP 已收到 ACK。"
     except subprocess.CalledProcessError as error:
@@ -649,34 +656,56 @@ def run_control(node, channel, args, log, first, initial_positions,
 
 def arguments():
     """返回板端试次参数，时序或会话路径非法、缺少必填参数时由 argparse 退出。"""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument("--execute", action="store_true", help="检查 Develop_MC，按需确认切换并接管 HAL 发布")
-    parser.add_argument("--output", type=Path, required=True, help="本次控制时序 JSONL")
+    output = parser.add_mutually_exclusive_group(required=True)
+    output.add_argument("--output", type=Path, help=f"控制 JSONL 路径，可填绝对路径或 {DATA_ROOT} 下的相对路径")
+    output.add_argument("--collection-root", type=Path,
+                        help=f"从 STATUS 获取正在录制的会话并写入 control.jsonl，可填绝对路径或 {DATA_ROOT} 下的相对路径")
     parser.add_argument("--collection-session", type=Path,
-                        help="Ctrl+C 时自动停止的采集会话，填写 STATUS 返回的 session_dir 绝对路径")
-    parser.add_argument("--control-config", type=Path, required=True, help="接管组与逐轴增益 YAML")
-    add_inference_arguments(parser, timing_required=True)
-    parser.add_argument("--imu-hold-ms", type=float, default=0.0,
-                        help="仅 IMU 短时停滞时可复用的样本年龄上限（ms，默认 0 禁用）")
+                        help=f"Ctrl+C 时自动停止的采集会话，可填绝对路径或 {DATA_ROOT} 下的相对路径")
+    parser.add_argument("--control-config", type=Path, default=ASSET_DIR / "hal_control.yaml",
+                        help="接管组与逐轴增益 YAML（默认使用脚本旁的 hal_control.yaml）")
+    add_inference_arguments(parser)
+    parser.set_defaults(max_receive_age_ms=15.0, max_source_skew_ms=15.0)
+    parser.add_argument("--imu-hold-ms", type=float, default=100.0,
+                        help="仅 IMU 短时停滞时可复用的样本年龄上限（ms，默认 100，填 0 禁用）")
     parser.add_argument("--wait", type=float, default=30.0, help="启动时查询模式及随后等待接管各自的时限（秒）")
     parser.add_argument("--seconds", type=float,
                         help="从接管起的运行时长（秒），到期切入阻尼。省略时持续运行，可按 Ctrl+C 切入阻尼")
     parser.add_argument("--blend-seconds", type=float, default=1.0, help="接管插值的名义时长（秒，默认 1）")
     args = parser.parse_args()
-    if args.collection_session is not None and not args.collection_session.is_absolute():
-        parser.error("--collection-session 须为采集 STATUS 返回的绝对路径")
     if not math.isfinite(args.imu_hold_ms) or args.imu_hold_ms < 0.0:
         parser.error("--imu-hold-ms 必须为有限非负数")
     for name in ("max_receive_age_ms", "max_source_skew_ms", "wait", "seconds", "blend_seconds"):
         value = getattr(args, name)
         if value is not None and (not math.isfinite(value) or value <= 0):
             parser.error(f"--{name.replace('_', '-')} 必须为有限正数")
+    if args.collection_root is not None:
+        try:
+            status = collection_status()
+        except subprocess.CalledProcessError as error:
+            parser.error(f"采集 STATUS 失败：{error.stderr.strip() or error}")
+        except (OSError, ValueError) as error:
+            parser.error(f"采集 STATUS 失败：{error}")
+        root = (DATA_ROOT / args.collection_root).resolve()
+        session_dir = status.get("session_dir")
+        session = Path(session_dir) if isinstance(session_dir, str) else Path()
+        if (status.get("recording_enabled") is not True or not session.is_absolute()
+                or session.resolve().parent != root or not (session / "raw").is_dir()):
+            parser.error(f"{root} 下没有可绑定的活动采集会话（STATUS session_dir={session_dir!r}）")
+        args.output = session / "control.jsonl"
+    else:
+        args.output = DATA_ROOT / args.output
+    if args.collection_session is not None:
+        args.collection_session = DATA_ROOT / args.collection_session
     return args
 
 
 def main():
     """在 PC2 启动独立推理进程、HAL 反馈及发布循环，返回试次退出码。"""
     args = arguments()
+    print(f"控制日志路径：{args.output}", flush=True)
     policy_config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     joint_names = tuple(policy_config["BaseConfig"]["seq"])
     if joint_names != HAL_JOINTS["leg"] + HAL_JOINTS["waist"] + tuple(

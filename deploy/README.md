@@ -61,29 +61,38 @@ python3 deploy/experiments/x2_mob_net/compare_hal_effort.py "$TRIAL/raw" \
 首拍使用接管时的实测角。策略轴向最新策略目标插值，指定保持角的关节向配置角插值，两者共用三次 S 曲线。`--blend-seconds` 指定名义过渡时长，默认 1 秒。每接受一个新目标，插值按接受间隔推进，单次最多推进 10 ms。过渡中缺少新目标时沿用上次插值后的指令，暂停推进进度。
 
 ```bash
-TRIAL="/home/agi/aimdk-fsc/data/stand_inference/$(TZ=Asia/Shanghai date +%Y%m%d_%H%M%S)"
-/usr/bin/python3 cpgtelecon/control_stand.py \
-  --output "$TRIAL/control.jsonl" --control-config "$CONTROL_YAML" \
-  --max-receive-age-ms "$RECEIVE_AGE_MS" --max-source-skew-ms "$SOURCE_SKEW_MS" \
-  --seconds "$RUN_SECONDS" --blend-seconds 1.0
+TRIAL="stand_inference/$(TZ=Asia/Shanghai date +%Y%m%d_%H%M%S)"
+/usr/bin/python3 cpgtelecon/control_stand.py --output "$TRIAL/control.jsonl" --seconds 5
 ```
 
-工装承重、独立保护和交还流程就绪后，用新试次目录并加 `--execute` 运行。省略 `--seconds` 时持续执行策略。实机接管后，`Ctrl+C`、`SIGTERM` 或试次到期会停止更新策略目标并持续发布阻尼。
+控制日志的相对路径以 `/home/agi/aimdk-fsc/data/` 为根，也可填写绝对路径。默认使用脚本旁的 `hal_control.yaml`，接收年龄上限 15 ms、源时间跨度上限 15 ms、IMU 复用上限 100 ms、插值名义时长 1 秒。可分别通过 `--control-config`、`--max-receive-age-ms`、`--max-source-skew-ms`、`--imu-hold-ms` 和 `--blend-seconds` 覆盖。
 
-需要在 `Ctrl+C` 时自动结束同期录制时，先用 `data_collection` 开始录制，再在控制终端获取实际会话目录。 [采集起停与读回](../overlay/src/data_collection/README.md#手动起停与读回)
+工装承重、独立保护和交还流程就绪后，在采集终端启动以下来源。 [采集起停与读回](../overlay/src/data_collection/README.md#手动起停与读回)
 
 ```bash
 source /home/agi/aimdk-fsc/install/local_setup.bash
-SESSION=$(ros2 run data_collection collection_control STATUS | /usr/bin/python3 -c 'import json, sys; print(json.load(sys.stdin)["session_dir"])')
+ros2 launch data_collection data_collection.launch.py data_root:=stand_inference \
+  streams:=head_joints,arms,waist,legs,head_commands,arm_commands,waist_commands,leg_commands,imu_pelvis
 ```
 
-在实机控制命令中加入 `--execute --collection-session "$SESSION"`。接管后按 `Ctrl+C`，脚本锁存并发布阻尼，再在后台查询默认采集端点。`recording_enabled` 为 `true` 且 `session_dir` 与绑定路径一致时，脚本发送一次 `STOP`。终端与控制 JSONL 记录停止、跳过或失败。省略 `--collection-session` 时跳过采集查询和停止。
+在控制终端加载同一 overlay，并从部署目录开始录制和接管。
+
+```bash
+source /home/agi/aimdk-fsc/install/local_setup.bash
+cd /home/agi/aimdk-fsc/deploy/deploy_real
+ros2 run data_collection collection_control START &&
+  /usr/bin/python3 cpgtelecon/control_stand.py --execute --collection-root stand_inference
+```
+
+`--collection-root` 使用默认采集端点的 STATUS，要求正在录制的会话是指定采集根目录的直接子目录，且已创建 `raw/`。脚本打印实际日志路径，在同次会话中创建 `control.jsonl`。省略 `--seconds` 时持续执行策略。实机接管后，`Ctrl+C`、`SIGTERM` 或试次到期会停止更新策略目标并持续发布阻尼。完成控制权交还后，按采集说明执行 STOP 和读回。
+
+可另加 `--collection-session` 指定在 `Ctrl+C` 后自动停止的会话，填 STATUS 返回的路径或数据根目录下的相对路径。脚本锁存并发布阻尼后，在后台查询默认采集端点，确认正在录制且路径与指定会话一致时发送 STOP。终端与控制 JSONL 记录停止、跳过或失败。
 
 腿、腰、臂的发布目标频率为 500 Hz，头部为 100 Hz。策略输入暂未推进或时序条件未满足时跳过本拍，发布端沿用上一帧目标。距上次接受有效目标达到 100 ms 或出现明确反馈故障时锁存阻尼，首拍覆盖仍持有的全部关节组。按工装流程确认控制权已交还后，在另一终端执行阻尼提示中的 `kill -USR1 <PID>`。
 
-反馈执行器在独立线程持续处理回调，HAL 发布线程读取最新快照。静止站立试次可加 `--imu-hold-ms 100` 验证短时复用，默认 `0` 关闭。仅骨盆 IMU 停帧或过龄、腿腰臂三路仍推进且满足新鲜度与对齐条件时，策略沿用最近一次源时间推进的有效 IMU 姿态和角速度继续组帧。重复回调或新策略结果均不刷新 IMU 样本年龄。IMU 有效推进帧恢复后按正常四路校验组帧。IMU 样本年龄达到复用上限时锁存 `imu_hold_timeout`，策略输出的 100 ms 超时继续独立检查。
+反馈执行器在独立线程持续处理回调，HAL 发布线程读取最新快照。静止站立试次默认允许短时复用，设置 `--imu-hold-ms 0` 可关闭。仅骨盆 IMU 停帧或过龄、腿腰臂三路仍推进且满足新鲜度与对齐条件时，策略沿用最近一次源时间推进的有效 IMU 姿态和角速度继续组帧。重复回调或新策略结果均不刷新 IMU 样本年龄。IMU 有效推进帧恢复后按正常四路校验组帧。IMU 样本年龄达到复用上限时锁存 `imu_hold_timeout`，策略输出的 100 ms 超时继续独立检查。
 
-只读对照使用相同采集配置和不同会话，先以默认值运行，再加 `--imu-hold-ms 100`。通过接受记录中的 `imu_held`、`imu_age_ms` 和原始 `source_stamp_ns` 核对哪些新目标用了旧 IMU，再对照 MCAP 与每拍 `imu_latest_age_ms`。
+只读对照使用相同采集配置和不同会话，先以 `--imu-hold-ms 0` 运行，再使用默认值。通过接受记录中的 `imu_held`、`imu_age_ms` 和原始 `source_stamp_ns` 核对哪些新目标用了旧 IMU，再对照 MCAP 与每拍 `imu_latest_age_ms`。
 
 验收时同期录制接管组的 HAL 命令、关节反馈与骨盆 IMU。用 `hal_tick` 的 `last_accepted_ns`、逐组 `published` 时刻和 `sequence` 对照 MCAP。每次接受目标时记录策略位置 `target_rad`、插值后的 `hal_target_rad` 及非策略轴指令 `hal_hold_target_rad`。保持拍通过相同的 `last_accepted_ns` 对应上次指令。核对首拍 HAL 目标与起始角一致、保持拍的 `blend_progress` 恒定，进度达到 1 后各轴指令符合策略目标或配置的保持角。再触发人工中断和单次推理暂停，验收小于 100 ms 的保持后恢复及达到 100 ms 后持续阻尼。核对实际发布间隔及关节响应。100 ms 为首次工装试验参数，闭环站立可容忍的空档时长待实测。
 
