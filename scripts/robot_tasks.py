@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""在本地终端预览并执行机器人文件下载、推送和清理。"""
+"""在本地终端预览并执行机器人文件下载与工作区推送。"""
 
 import os
 import shlex
@@ -27,7 +27,6 @@ WORKSPACE_EXCLUDES = (
     "install/",
     "exports/",
     "/data/",
-    "/docker/vendor/",
     "/realsense_ws/",
     "log/",
     "/docs/",
@@ -195,27 +194,22 @@ def shared_ssh(host):
 
 
 def push(host, scope):
-    """检查所选推送目标，预览后确认建目录和推送。返回退出码，取消时返回 None。"""
-    if scope == "工作区":
-        target = REMOTE_ROOT
-        options = ["--relative", "--delete", *(f"--exclude={pattern}" for pattern in WORKSPACE_EXCLUDES)]
-        sources = [
-            f"{WORKSPACE}/overlay/./src/",
-            f"{WORKSPACE}/./scripts/",
-            f"{WORKSPACE}/./docker/",
-            f"{WORKSPACE}/./deploy/deploy_real/",
-        ]
-    else:
-        target = f"{REMOTE_ROOT}/data/trajectories"
-        options = ["--checksum"]
-        sources = [f"{WORKSPACE}/data/trajectories/"]
+    """预览并确认向 host 推送工作区，scope 为菜单显示的范围。返回退出码，取消时返回 None。"""
+    target = REMOTE_ROOT
+    options = ["--relative", "--delete", *(f"--exclude={pattern}" for pattern in WORKSPACE_EXCLUDES)]
+    sources = [
+        f"{WORKSPACE}/overlay/./src/",
+        f"{WORKSPACE}/./scripts/",
+        f"{WORKSPACE}/./docker/",
+        f"{WORKSPACE}/./deploy/deploy_real/",
+    ]
 
     with shared_ssh(host) as control_path:
         ssh_options = ssh_reuse_options(control_path)
         exists = remote_directory_exists(host, target, ssh_options=ssh_options)
         remote_shell = shlex.join(["ssh", *ssh_options])
         args = ["-e", remote_shell, *options, "--", *sources, f"{host}:{target}/"]
-        print(f"\n推送预览（只读）    目标 {host}:{target}/", flush=True)
+        print(f"\n{scope}推送预览（只读）    目标 {host}:{target}/", flush=True)
         if not exists:
             print("目标目录不存在，预览按空目录显示。", flush=True)
         run_rsync(args, preview=True)
@@ -233,28 +227,11 @@ def push(host, scope):
     return 0
 
 
-def cleanup(host, scope):
-    """在所选主机上预览清理范围，确认后执行。成功返回 0，取消时返回 None。"""
-    args = [sys.executable, str(SCRIPTS / "robot_cleanup.py"), "--host", host]
-    if scope == "全量清理":
-        args.append("--all")
-
-    print(f"\n清理预览    {host}:{REMOTE_ROOT}/    {scope}", flush=True)
-    subprocess.run(args, check=True)
-    print("执行前请停止实验与采集，并核对所需数据和日志的本地备份。")
-    if not confirm(f"是否在 {host} 执行{scope}？"):
-        return None
-    subprocess.run([*args, "--execute"], check=True)
-    print("清理完成。")
-    return 0
-
-
 def main():
     """依次选择连接、任务和范围，执行后返回任务退出码。"""
     operations = {
         "下载": (download, ("仅日志", "仅数据", "全部下载")),
-        "推送": (push, ("工作区", "轨迹")),
-        "清理": (cleanup, ("数据和日志", "全量清理")),
+        "推送": (push, ("工作区",)),
     }
     try:
         while connection := choose("选择机器人连接", CONNECTIONS, back="退出"):

@@ -45,8 +45,9 @@ htmlcov/
 # 独立参考工程暂不纳入当前仓库，后续修改时单独评估。
 /underlay/extra/
 
-# RealSense 第三方源码从 docker/vendor 中的固定版本归档恢复。
-/docker/vendor/
+# RealSense 归档、校验文件与恢复出的源码。
+/realsense_ws/realsense-ros-*.tar.gz
+/realsense_ws/realsense-ros-*.tar.gz.sha256
 /realsense_ws/src/
 
 # 实验数据与导出结果；Git 忽略规则不会保护 rsync 目标端文件。

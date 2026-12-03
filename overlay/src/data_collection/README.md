@@ -27,7 +27,7 @@ ros2 launch data_collection data_collection.launch.py \
   profile:=whole_body_imu
 ```
 
-用 `profile` 选择预设，或用逗号分隔的 `streams` 覆盖预设。只选预计有数据的来源，任一已选话题零样本都会影响完整性。以下只采双臂反馈与左腕彩色图像，在终端 A 加载 RealSense 环境后启动。 [预设配置](config/collection_profiles.json)
+用 `profile` 选择预设，或用逗号分隔的 `streams` 覆盖预设。只选预计有数据的来源，任一已选话题零样本都会影响完整性。以下只采双臂反馈与左腕彩色图像，在终端 A 加载 RealSense 环境后启动。 [预设配置](config/collection_profiles.json) · [RealSense 部署与构建](../../../realsense_ws/README.md)
 
 ```bash
 source /home/agi/aimdk-fsc/realsense_ws/install/local_setup.bash
@@ -272,7 +272,7 @@ bash scripts/build_overlay.sh remote_control aimdk_functions data_collection
 
 ## 启动参数参考
 
-数据根目录位于 `/home/agi/aimdk-fsc/data` 或其子目录，由项目目录挂载持久化并受同步 `/data/` 排除规则保护。远程清理任务仍按既有规则处理此目录。腕部设备序列号、命名空间及图像参数复用[腕部相机配置](../functions/README.md#左右腕部-d405-与单帧图像)，来源话题需与该配置一致。头部 RGBD、关节和 IMU 复用机器人已有发布者。
+数据根目录位于 `/home/agi/aimdk-fsc/data` 或其子目录，由项目目录挂载持久化并受同步 `/data/` 排除规则保护。腕部设备序列号、命名空间及图像参数复用[腕部相机配置](../functions/README.md#左右腕部-d405-与单帧图像)，来源话题需与该配置一致。头部 RGBD、关节和 IMU 复用机器人已有发布者。
 
 | 参数 | 默认值／用途 |
 | --- | --- |

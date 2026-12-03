@@ -119,7 +119,7 @@ ros2 run aimdk_functions upper_body_teleop_stats /实际路径/上肢日志.json
 ## 左右腕部 D405 与单帧图像
 
 两只 D405 经 USB 扩展坞接入 Jetson，在 Humble 开发容器运行。
-当前使用 RealSense ROS 驱动 `4.56.4`、SDK `2.56.4`。
+当前使用 RealSense ROS 驱动 `4.56.4`、SDK `2.56.4`。 [驱动部署与构建](../../../realsense_ws/README.md)
 2026-11-12 已验证左右驱动启动、彩色单帧 PNG 保存及读回校验、下载到本机查看。
 设备绑定和图像流参数见 [wrist_cameras.json](config/wrist_cameras.json)，默认彩色与深度均为 640×480、30 fps。
 
@@ -270,8 +270,8 @@ JSON格式版本为`schema_version=1`，记录`robot_model=x2-ultra`、`urdf_ver
 当前仅完成本地文件、语法及离线导出/读回检查，机器人容器构建与执行待验证。
 
 轨迹保存在工作区根目录`data/trajectories/`，与现场录制的`data/home.json`使用同一持久化约定。
-机器人路径为`/home/agi/aimdk-fsc/data/trajectories/`；`data/`受现有同步排除保护，
-本地导出的文件使用 **机器人：文件管理 → 推送 → 轨迹** 上传。
+机器人路径为`/home/agi/aimdk-fsc/data/trajectories/`，`data/`受现有同步排除保护。
+若在本地导出，回放前将轨迹文件放入机器人上的对应目录。
 备份时选择 **下载 → 仅数据** 并输入 `all`。
 原始遥操日志保留在`log/`，回放执行日志沿用工作区`log/YYYYMMDD_HHMMSS[_序号].jsonl`。
 
