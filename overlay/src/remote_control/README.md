@@ -1,62 +1,58 @@
 # remote_control
 
-本包负责 XR Service 接入、PICO SDK 回调封装、Tracking 解析、输入失效处理与 XR 日志。Grip 接管时，映射器使用调用方提供的双臂 TCP 参考位姿和夹爪开度，将手柄相对运动转换为候选 TCP 目标。输入与映射核心为纯 Python，可离线复用。
-
-现场由 `aimdk_functions` 调用映射器，完成机器人 FK／IK、目标接受或保持及执行。录制时 `data_collection` 订阅原始 XR 话题，本包提供信封解释与 XR 输入质量核验。 [遥操持续执行](../functions/README.md#遥操持续执行)
-
 ## 常用命令
 
-以下命令在机器人 Humble 容器中执行。首次部署或包安装内容变更后，先按项目流程同步，再构建 `remote_control`。每个运行终端加载 underlay 和 overlay。 [项目构建与运行环境](../../../README.md#2-容器内构建与验证)
+| 我要做什么 | 命令入口 | 完成标志 |
+| --- | --- | --- |
+| [检查 PICO 输入](#常驻输入测试) | `ros2 run remote_control xr_watch` | 有完整双手帧，位姿和按键随操作更新 |
+| [定时录制 XR JSONL](#固定时长录制与发布) | `ros2 run remote_control xr_record`，完整参数见流程 | 生成 JSONL，`xr_stats` 可读回并统计 |
+| [同时录制 PICO 的 MCAP 和 JSONL](#独立-pico-输入采集) | 终端 A 选 `streams:=xr_raw`，终端 B 运行 `xr_record --publish-xr-raw` | `record_trial.py verify` 通过，MCAP 与同次 JSONL 对账一致 |
+| [录制完整遥操试次](#完整遥操试次录制) | `python3 scripts/record_trial.py record`，默认只读 | 同一试次目录内保存 MCAP、XR 和控制日志，可读回、标注和下载 |
+
+独立执行双臂遥操的操作步骤见功能包。 [独立 PICO 遥操](../functions/README.md#独立-pico-遥操)
+
+## 操作准备
+
+在机器人 Humble 容器内操作，每个运行终端加载同一套工作区环境。首次部署或安装内容变更时按根目录流程构建。 [容器内构建与验证](../../../README.md#2-容器内构建与验证)
 
 ```bash
 cd /home/agi/aimdk-fsc
-bash scripts/build_overlay.sh remote_control  # 首次部署或包安装内容变更时执行
 source /home/agi/aimdk/install/setup.bash
-source /home/agi/aimdk-fsc/install/local_setup.bash
+source install/local_setup.bash
 ```
-
-| 要做的操作 | 入口 |
-| --- | --- |
-| 启动或复用 XR Service，现场检查 PICO | [`xr_watch`](#常驻输入测试) |
-| 定时保存 XR JSONL，可同时发布原始 ROS 话题 | [`xr_record`](#固定时长录制与发布) |
-| 读回 XR JSONL 并统计输入质量 | [`xr_stats`](#日志读回与统计) |
-| 进入 URS／RUNNING 后执行机器人双臂遥操 | [查询与切换 URS](../functions/README.md#urs-模式控制) → [启动双臂遥操](../functions/README.md#独立-pico-遥操) |
-| 录制完整遥操试次，归档机器人话题、XR 与控制日志 | [`scripts/record_trial.py record`](#完整遥操试次录制) |
 
 ### PICO 与 XR Service
 
-在 PICO 打开 XRoboToolkit，连接机器人当前的局域网 IP，开启 **Controller** 和 **Send**。计划继续做机器人遥操时，同时开启 **Head** 供 Grip 接管时标定前向。设备标识以 SDK 回调为准，下列命令使用 `TestDevice`。 [输入配置与重定位约定](SDK_INTERFACE.md#输入配置)
+在 PICO 打开 XRoboToolkit，连接机器人当前的局域网 IP，开启 **Controller** 和 **Send**。做机器人遥操时也开启 **Head**，供按下 Grip 时标定前向。以下示例使用 `TestDevice`，实际设备标识以 SDK 回调为准。 [输入配置](SDK_INTERFACE.md#输入配置)
 
-用 `xr_watch` 检查输入时，命令会自动准备本机服务。直接用 `xr_record` 定时录制或启动机器人遥操前，先检查服务端口。
+`xr_watch` 会自动启动或复用 XR Service。直接运行 `xr_record` 或启动机器人遥操前，先确认服务监听。
 
 ```bash
 ss -ltn 'sport = :60061'
 ```
 
-端口未监听时，在容器内执行以下命令，再确认 `LISTEN`。PICO 的实际连接和输入以 SDK 回调及完整双手帧为准。
+端口未监听时启动服务，再确认输出有 `LISTEN`。
 
 ```bash
 (cd /opt/apps/roboticsservice && bash ./runService.sh)
 ss -ltn 'sport = :60061'
 ```
 
-### 常驻输入测试
+## 常驻输入测试
+
+完成 [PICO 连接](#pico-与-xr-service) 后运行。命令使用机器人上的默认输入配置和 ARM64 动态库。
 
 ```bash
 ros2 run remote_control xr_watch
 ```
 
-默认使用 `TestDevice`、同步后的 `/home/agi/aimdk-fsc/src/remote_control/config/input.json` 和下节命令中的 ARM64 SDK。可用 `--device-id`、`--input-config`、`--sdk-library` 覆盖。应用重定位后，结束监听并更新 `reference_space_id` 再启动。
+分别移动左右手柄并按 Grip、Trigger，确认 `window_frames` 持续大于 0、位姿和按键随操作更新。关闭 Send 后应看到窗口帧数归零。
 
-命令检查 `127.0.0.1:60061`，优先复用监听中的服务。需要自启时调用厂商脚本，默认等待最多 15 秒，脚本非零退出或等待超时会报错。可用 `--service-script`、`--service-start-timeout` 覆盖。退出时保留后台或已复用的服务，并清理本次启动后仍在前台运行的脚本进程组。
+按 Ctrl-C 结束并排空回调，命令返回 `130`。JSONL 默认写到 `/home/agi/aimdk-fsc/log/`，以北京时间命名。用终端打印的实际路径[读回日志](#日志读回与统计)。 [监听参数与状态字段](SDK_INTERFACE.md#监听参数与状态)
 
-终端即时显示服务与设备事件，每秒显示 `window_frames`、`receive_hz`、`last_frame_age_s`、`backlog` 和最新双手柄数据。`receive_hz` 按窗口内完整帧的接收时间计算，不足两帧显示 `null`。分别移动左右手柄并操作 Grip、Trigger，确认位姿和按键更新。关闭 Send 后应看到窗口帧数归零。收到设备离线或服务断开事件时会清除显示缓存、记录失联并等待后续回调。头显重新连接并发送后检查帧是否恢复，服务进程重启后的 SDK 自动重连待现场验证。
+## 固定时长录制与发布
 
-默认持续监听，按 Ctrl-C 结束并排空原始回调，退出码为 `130`。可用 `--duration 60` 从 SDK 启动后限时，等待 PICO 发送的时间计入其中，超时仍无完整帧时返回 `1`。可用 `--display-interval` 调整显示间隔。日志默认保存为 `/home/agi/aimdk-fsc/log/YYYYMMDD_HHMMSS.jsonl`，按北京时间命名，重名追加 `_1`、`_2`。`--log-dir` 可改目录，同名 `.service.log` 用于保存自启服务的输出。
-
-### 固定时长录制与发布
-
-确认 PICO 已发送后，在同一终端录制 30 秒。此入口可独立使用，只需 XR Service 和 PICO 输入。`--output` 指定新文件，已有文件会被保留。
+确认 [XR Service 和 PICO](#pico-与-xr-service) 就绪后，在同一终端录制 30 秒。`--output` 指定的新文件须尚未存在。
 
 ```bash
 XR_LOG="/home/agi/aimdk-fsc/log/xr_$(TZ=Asia/Shanghai date +%Y%m%d_%H%M%S).jsonl"
@@ -67,27 +63,144 @@ ros2 run remote_control xr_record \
   --output "$XR_LOG" --duration 30
 ```
 
-时长从 SDK 启动后计，窗口内无目标设备完整双手帧时返回 `1`。结束后先关闭 SDK，再排空原始回调。省略 `--duration` 可持续录到 Ctrl-C。
-
-需要同时发布时，在上述录制命令末尾加 `--publish-xr-raw`。原始回调同时保存到 XR JSONL，并以 `std_msgs/msg/String` 发布到 `/remote_control/xr/raw`，QoS 为 Best Effort／Volatile。录 MCAP 时先对选中 `xr_raw` 的采集器发 START，等 `xr_record` 返回后发 STOP。JSONL 的 `xr_raw_publish_summary` 记录发布调用次数和首个错误，实际收到的回调数以 MCAP 读回对账为准。 [采集器启动与对账命令](../data_collection/README.md#独立-pico-输入采集)
+时长从 SDK 启动后计算，窗口内没有目标设备的完整双手帧时返回 `1`。省略 `--duration` 可持续录到 Ctrl-C。需要同时写入 MCAP 时按[独立 PICO 输入采集](#独立-pico-输入采集)操作。
 
 ### 日志读回与统计
 
-对上面生成的日志执行以下命令。读回 `xr_watch` 日志时，将 `XR_LOG` 设为终端打印的实际 JSONL 路径。
+录制结束后在同一终端读回。检查 `xr_watch` 的日志时，把 `XR_LOG` 设为监听终端打印的实际路径。
 
 ```bash
 ros2 run remote_control xr_stats "$XR_LOG"
 ```
 
-先看 `input_frame_count`、`effective_input_hz` 和 `receive_interval_s`，再核对 `backlog`、`exit_reasons`、`session_invalidations` 和回调序号缺口。退出码 `0` 表示 JSONL 读回并完成统计。录制完整性看 `recording_complete`，Ctrl-C 收尾或记录到失联时该字段为 `false`。离线回放的 `read_frames()` 遇到失联或源时间回退会停止。 [日志字段与协议](SDK_INTERFACE.md#命令与日志)
+先看 `input_frame_count` 和 `exit_reasons`，再用 `recording_complete` 判断录制是否完整。`xr_stats` 返回 `0` 表示读回完成。 [日志字段与统计细节](SDK_INTERFACE.md#命令与日志)
 
-### 完整遥操试次录制
+## 独立 PICO 输入采集
 
-完整试次入口为 `python3 scripts/record_trial.py record`。先启动选中 `xr_raw` 的采集器，确认 XR Service 和 PICO 就绪，再从工作区根目录启动试次并按终端提示填写试次条件。脚本负责启动录制和遥操，并在 Ctrl-C 后收尾。
+用 `remote_control` 与 `data_collection` 同时保存原始回调的 MCAP 和 XR JSONL，无夹爪也可以录制。终端 A、B 均加载工作区环境。
 
-默认只读，实际执行需确认 URS 进入 `RUNNING` 并显式传入 `--execute`。采集器配置、完整启动命令及录制后的读回步骤见采集包说明。 [单次示教录制与读回](../data_collection/README.md#单次示教录制与读回)
+**1. 终端 A 启动采集器。** 若已有采集器，先结束旧会话并关闭原 launch。 [采集起停](../data_collection/README.md#手动起停与读回)
+
+```bash
+ros2 launch data_collection data_collection.launch.py \
+  data_root:=xr_baseline streams:=xr_raw
+```
+
+**2. 终端 B 开始采集，再录制 PICO。** 确认 [XR Service 和 PICO](#pico-与-xr-service) 就绪，发送 START。
+
+```bash
+ros2 run data_collection collection_control START
+```
+
+收到 `ACK` 后，取活动会话路径并录制 30 秒。
+
+```bash
+SESSION=$(ros2 run data_collection collection_control STATUS | python3 -c 'import json, sys; print(json.load(sys.stdin)["session_dir"])')
+ros2 run remote_control xr_record --publish-xr-raw \
+  --device-id TestDevice \
+  --input-config /home/agi/aimdk-fsc/src/remote_control/config/input.json \
+  --sdk-library /opt/apps/roboticsservice/SDK/arm64/libPXREARobotSDK.so \
+  --output "$SESSION/xr.jsonl" --duration 30
+```
+
+**3. 终端 B 停止采集并读回。** 等 `xr_record` 完成退出时的回调排空并返回后，再发送 STOP。
+
+```bash
+ros2 run data_collection collection_control STOP
+```
+
+收到 `ACK` 后读回。STOP 超时时先确认会话关闭。 [会话控制与状态](../data_collection/README.md#会话控制与状态)
+
+```bash
+python3 scripts/record_trial.py verify "$SESSION"
+```
+
+在 `readback.json` 中核对完整双手帧及对账结果。默认使用会话内的 `xr.jsonl`，日志另存时给 `verify` 加 `--xr-jsonl` 并指定同次日志的实际路径。下载时填 `xr_baseline` 和本次会话编号。 [XR 对账](#xr-对账与时间配对) · [文件下载](../../../README.md#3-下载数据并保存日志)
+
+## 完整遥操试次录制
+
+需要 `remote_control`、`aimdk_functions` 和 `data_collection`。终端 A、B 均加载工作区环境。
+
+### 1. 终端 A 启动采集器
+
+```bash
+ros2 launch data_collection data_collection.launch.py \
+  data_root:=teleop profile:=teleop
+```
+
+终端 A 保持运行。自定义 `streams` 时须选 `xr_raw`。无夹爪且未发布夹爪指令时可省去 `hand_commands`，`hands` 按手部状态的发布情况选择。 [采集来源与预设](../data_collection/README.md#统一启动与来源选择)
+
+### 2. 终端 B 启动试次
+
+确认 [PICO 和 XR Service](#pico-与-xr-service) 就绪，开启 **Head、Controller 和 Send**，松开两侧 Grip。只读和执行均需要新鲜的机器人反馈和 HAL 双臂位置命令。试次脚本负责 START、遥操启动和 STOP。
+
+**只读**。在工作区根目录运行以下命令，记录输入、反馈与 IK 结果。
+
+```bash
+python3 scripts/record_trial.py record
+```
+
+**实际执行**。先确认动作空间，结束其他上肢发布进程，并按模式控制步骤确认 `UPPERBODY_REMOTE_SPLIT`／`RUNNING`，再运行以下命令。 [URS 模式控制](../functions/README.md#urs-模式控制)
+
+```bash
+python3 scripts/record_trial.py record --execute
+```
+
+按终端提示填写试次条件。重复编号须为正整数，双侧均未安装夹爪时在夹爪提示输入 `n`。交互输入 `home` 或 `default` 会使用 `src/remote_control/config/home.json` 回位，须显式使用 `--execute`，双臂到位后才开始录制。按回车采用当前起始姿态。 [Home 回位](../functions/README.md#home位置录制与回位)
+
+看到首次 Grip 提示后，按住对应侧 Grip 接管。启用夹爪控制时用 Trigger 操作该侧夹爪。 [Grip 与执行行为](../functions/README.md#遥操持续执行)
+
+### 3. 终端 B 结束并确认收尾
+
+按 Ctrl-C 后等脚本返回。脚本先等遥操日志收尾，再发 STOP。Ctrl-C 返回 `130`，实际收尾结果见 `manifest.json` 的 `capture.state`。终端 A 可继续等待下一轮。
+
+执行试次结束后可按模式控制步骤恢复 SD，并查询 `STAND_DEFAULT`／`RUNNING`。如需在 URS 下回位，先完成回位。 [URS 模式控制](../functions/README.md#urs-模式控制)
+
+### 4. 读回、标注与下载
+
+在终端 B 输入刚打印的会话绝对路径，读回同次 MCAP 和 XR。
+
+```bash
+read -r -p '粘贴本次会话目录的绝对路径: ' SESSION
+python3 scripts/record_trial.py verify "$SESSION"
+```
+
+确认 `readback.json` 的采集完整性、MCAP 读回和 XR 对账结果。只读试次若缺少选中的 HAL 指令流，报告会显示采集不完整。需要配对实际命令与观测时，继续[导出时间配对](#xr-对账与时间配对)。
+
+按实际结果选择 `success`、`failure` 或 `aborted`，可用 `--stage` 补充任务阶段。未标注的试次为 `unlabeled`，现场备注可写入 `notes.md`。
+
+```bash
+python3 scripts/record_trial.py label "$SESSION" --outcome success --reason '双臂示教完成，夹爪按计划开合'
+```
+
+取北京时间命名的试次编号。在本地 VS Code 运行 **机器人：文件管理 → 下载 → 仅数据**，填入 `teleop` 和该编号，确认预览后核对本地 `data/teleop/<试次编号>/`。 [文件下载](../../../README.md#3-下载数据并保存日志)
+
+```bash
+printf '%s\n' "${SESSION##*/}"
+```
+
+### 试次可选设置
+
+- 交互输入的实验协议、组别、重复编号、起始条件、工具与负载、补偿及夹爪状态保存到 `manifest.json`。补偿默认关闭，组别默认随补偿设置取 `compensation-off` 或 `compensation-on`。
+- 非交互时用 `python3 scripts/record_trial.py record --conditions "$CONDITIONS"`，其中 `CONDITIONS` 是试次条件 JSON 路径。此时 `initial_condition` 只用于记录，双侧无夹爪时将 `claws_installed` 设为布尔值 `false`。
+- 录制入口使用上面的默认设备、ARM64 动态库和输入配置，以及同目录下的 `mapping.json`。把需要覆盖的遥操选项放在 `--` 后，例如 `--device-id`。透传的 `--load-description` 或补偿选项须与已填写的条件一致。
+- 试次目录还包含 `session.json`、`raw/`、`mcap_storage.yaml`、`xr.jsonl`、`control/` 和 `console.txt`。
+
+## XR 对账与时间配对
+
+独立 PICO 和完整示教均用 `record_trial.py verify` 生成 `readback.json`。先看 `data_complete`、`raw_mcap_verified` 和 `xr_readback`。退出码 `0` 表示核验通过，`1` 表示数据或 XR 质量不足，`2` 表示结构、读回或协议错误。 [XR 对账细节](SDK_INTERFACE.md#原始-ros-话题与对账)
+
+对实际发过控制命令的会话，用同一 Humble 环境导出配对索引。双侧无夹爪且会话未采 `hands` 时，仅指定已采的 `arms`。
+
+```bash
+python3 scripts/align_trial.py "$SESSION" --stream arms --stream hands
+```
+
+`alignment.jsonl` 按实际发送的目标关联 XR 输入并保留控制所用反馈。其他观测各取命令 ROS 时戳之前最近的 MCAP 接收样本，输出索引、时间差和缺样状态。`--max-age-ms` 可把超龄样本记为缺样。会话摘要记录接收门开关附近的系统、ROS 和单调时钟采样。该配对基于机器人侧接收时间，跨设备时钟偏差和硬件同步另行测量。
 
 ## 接口
+
+`remote_control` 负责 XR 接入、输入映射与日志，映射核心可离线复用。`aimdk_functions` 负责机器人 FK／IK 与执行，`data_collection` 订阅可选的原始 XR 话题并写入 MCAP。 [遥操持续执行](../functions/README.md#遥操持续执行)
 
 - `frames.py`：不可变`Pose`、`Controller`、`XRFrame`、`TCPGoal`、`TargetFrame`；提供`to_dict/from_dict`。
 - `geometry.py`：四元数顺序显式指定为`xyzw`或`wxyz`，转换后存储旋转矩阵；位置单位m。

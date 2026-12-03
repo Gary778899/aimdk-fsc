@@ -104,7 +104,7 @@ teleop=(
 ros2 run aimdk_functions upper_body_teleop_stats /实际路径/上肢日志.jsonl
 ```
 
-需要把示教与机器人话题一起归档时，使用采集包的试次入口启动遥操。 [单次示教录制与读回](../data_collection/README.md#单次示教录制与读回)
+需要把示教与机器人话题一起归档时，使用工作区的试次入口启动遥操。 [单次示教录制与读回](../remote_control/README.md#完整遥操试次录制)
 
 ### 单次动作与回位
 

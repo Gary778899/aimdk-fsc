@@ -21,7 +21,7 @@ bash /home/agi/aimdk-fsc/docker/run.sh
 podman exec -it aimdk-dev-fsc bash
 ```
 
-在容器内构建自研包。默认构建全部四个自研包，可在命令末尾指定包名。首次部署遥操可执行 `bash scripts/build_overlay.sh remote_control aimdk_functions`。 [构建脚本](scripts/build_overlay.sh) · [采集包依赖](overlay/src/data_collection/README.md#构建前准备依赖)
+在容器内构建自研包。默认构建全部四个自研包，可在命令末尾指定包名。首次部署遥操可执行 `bash scripts/build_overlay.sh remote_control aimdk_functions`。 [构建脚本](scripts/build_overlay.sh)
 
 ```bash
 cd /home/agi/aimdk-fsc
@@ -43,7 +43,7 @@ source install/local_setup.bash
 | 选择采集来源、录制并读回 MCAP | [数据采集](overlay/src/data_collection/README.md#常用采集流程) |
 | 检查 PICO 输入、独立录制 XR | [遥操输入](overlay/src/remote_control/README.md#常用命令) |
 | 运行上肢控制、PICO 双臂遥操或轨迹回放 | [上肢控制](overlay/src/functions/README.md#上肢实验常用命令) · [轨迹回放](overlay/src/functions/README.md#双臂轨迹导出与回放) |
-| 将示教、XR 和机器人数据归入同一次试次 | [单次示教录制与读回](overlay/src/data_collection/README.md#单次示教录制与读回) |
+| 将示教、XR 和机器人数据归入同一次试次 | [单次示教录制与读回](overlay/src/remote_control/README.md#完整遥操试次录制) |
 | 运行诊断和实验工具 | [实验工具](overlay/src/test/README.md) |
 | 配置 PC2 推理环境、验证站立控制与 MOB | [实机部署](deploy/README.md) |
 

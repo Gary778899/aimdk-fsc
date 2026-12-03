@@ -14,8 +14,8 @@
 
 ### 构建与独立 XR 采集
 
-- [ ] 复验 11 月 24 日新增的独立 XR 发布和组合读回。按使用场景构建对应包，核对实际安装来源，确认 `xr_record --publish-xr-raw` 和试次读回入口可用。 [采集包构建](../overlay/src/data_collection/README.md#同步与构建)
-- [ ] 在未装夹爪时用 `xr_record --publish-xr-raw` 录入 `xr_raw`。按 `sdk_connection_id`、`callback_seq` 核对同次 JSONL 和 MCAP 的事件及内容，覆盖有效双手帧和退出排空。 [独立 PICO 采集](../overlay/src/data_collection/README.md#独立-pico-输入采集)
+- [ ] 复验 11 月 24 日新增的独立 XR 发布和组合读回。按使用场景构建对应包，核对实际安装来源，确认 `xr_record --publish-xr-raw` 和试次读回入口可用。 [容器内构建](../README.md#2-容器内构建与验证)
+- [ ] 在未装夹爪时用 `xr_record --publish-xr-raw` 录入 `xr_raw`。按 `sdk_connection_id`、`callback_seq` 核对同次 JSONL 和 MCAP 的事件及内容，覆盖有效双手帧和退出排空。 [独立 PICO 采集](../overlay/src/remote_control/README.md#独立-pico-输入采集)
 - [ ] 分别满按、保持、松开左右 Grip，核对是否越过 0.9 后回落。保持手柄可见并观察双手位置是否同时归零，记录头显休眠、重连及输入参考空间变化。 [PICO 输入与映射](../overlay/src/remote_control/README.md#映射配置)
 
 ### 上肢控制与遥操复验
@@ -26,13 +26,13 @@
 
 ### 同次示教与轨迹回放
 
-- [ ] 无夹爪时先录一次正常只读试次和一次有有效输入后断连的只读试次。用 `record_trial.py` 核对断连事件、退出状态、有效双手帧、逐流样本与丢弃，以及同次 MCAP／XR 对账。随后选择双侧未安装夹爪，在 URS 下执行。核对原生指令的 14 轴目标、`hand_sub_mode=1` 和 `hand_pos=[0.0, 0.0]`，以及 HAL 双臂指令和实际关节位置是否随目标变化。 [单次示教录制与读回](../overlay/src/data_collection/README.md#单次示教录制与读回)
-- [ ] 录一段含双臂与夹爪动作的无图像示教，完成 MCAP 和 XR 读回、动作与观测配对和结果标注。用试次编号整次下载到本地 `data/teleop/<试次编号>/`，核对 `manifest.json` 的编号、标注和收尾状态，并检查文件、计数、配对时间差和缺样。 [单次示教录制与读回](../overlay/src/data_collection/README.md#单次示教录制与读回)
+- [ ] 无夹爪时先录一次正常只读试次和一次有有效输入后断连的只读试次。用 `record_trial.py` 核对断连事件、退出状态、有效双手帧、逐流样本与丢弃，以及同次 MCAP／XR 对账。随后选择双侧未安装夹爪，在 URS 下执行。核对原生指令的 14 轴目标、`hand_sub_mode=1` 和 `hand_pos=[0.0, 0.0]`，以及 HAL 双臂指令和实际关节位置是否随目标变化。 [单次示教录制与读回](../overlay/src/remote_control/README.md#完整遥操试次录制)
+- [ ] 录一段含双臂与夹爪动作的无图像示教，完成 MCAP 和 XR 读回、动作与观测配对和结果标注。用试次编号整次下载到本地 `data/teleop/<试次编号>/`，核对 `manifest.json` 的编号、标注和收尾状态，并检查文件、计数、配对时间差和缺样。 [单次示教录制与读回](../overlay/src/remote_control/README.md#完整遥操试次录制)
 - [ ] 从同次示教导出已发送轨迹。预览核对首末目标、源序号、双臂和夹爪时间轴。真机回放检查起点过渡、倍速对应的轨迹时长、实际跟踪、夹爪动作、末点确认及退出。 [轨迹导出与回放](../overlay/src/functions/README.md#双臂轨迹导出与回放)
 
 ### 图像、多流负载与采集收尾
 
-- [ ] 从单路图像及内参开始，依次验证头部连续 RGBD、腕部深度、任务组合和当前 `full`。逐流核对样本、名称和原始字段，抽查图像、深度与内参，记录覆盖时长、最大缺口、丢弃和接收／排队／写盘耗时。未装夹爪时录同类无图像数据可显式排除 `hand_commands`，保留 `hands` 记录无夹爪状态。 [采集器验收](../overlay/src/data_collection/README.md#容器验收) · [写盘耗时诊断](../overlay/src/data_collection/README.md#压缩与写盘耗时诊断)
+- [ ] 从单路图像及内参开始，依次验证头部连续 RGBD、腕部深度、任务组合和当前 `full`。逐流核对样本、名称和原始字段，抽查图像、深度与内参，记录覆盖时长、最大缺口、丢弃和接收／排队／写盘耗时。未装夹爪时录同类无图像数据可显式排除 `hand_commands`，保留 `hands` 记录无夹爪状态。 [手动起停与读回](../overlay/src/data_collection/README.md#手动起停与读回)
 - [ ] 在容器内通过故障注入核对 MCAP 已关闭但最终摘要写入失败的路径。检查首次与重复 STOP 的返回状态和磁盘摘要，确认 `closed_` 置位后是否会使重复 STOP 提前返回。 [会话收尾实现](../overlay/src/data_collection/src/session_writer.cpp)
 
 ### 跟随误差补测
