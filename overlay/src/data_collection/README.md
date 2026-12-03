@@ -24,7 +24,7 @@ source /home/agi/aimdk-fsc/install/local_setup.bash
 
 ```bash
 ros2 launch data_collection data_collection.launch.py \
-  data_root:=/home/agi/aimdk-fsc/data profile:=whole_body_imu
+  profile:=whole_body_imu
 ```
 
 用 `profile` 选择预设，或用逗号分隔的 `streams` 覆盖预设。只选预计有数据的来源，任一已选话题零样本都会影响完整性。以下只采双臂反馈与左腕彩色图像，在终端 A 加载 RealSense 环境后启动。 [预设配置](config/collection_profiles.json)
@@ -32,7 +32,7 @@ ros2 launch data_collection data_collection.launch.py \
 ```bash
 source /home/agi/aimdk-fsc/realsense_ws/install/local_setup.bash
 ros2 launch data_collection data_collection.launch.py \
-  data_root:=/home/agi/aimdk-fsc/data streams:=arms,wrist_left_rgb
+  streams:=arms,wrist_left_rgb
 ```
 
 | `profile` | 采集内容 |
@@ -80,7 +80,7 @@ ros2 run data_collection inspect_collection "$SESSION" --verify-mcap
 
 ```bash
 ros2 launch data_collection data_collection.launch.py \
-  data_root:=/home/agi/aimdk-fsc/data/xr_baseline streams:=xr_raw
+  data_root:=xr_baseline streams:=xr_raw
 ```
 
 终端 B 确认 XR Service 运行，连接 PICO 并开启 Controller 和 Send。服务就绪后发送 START，收到 `ACK` 再取得本次会话路径并录制 30 秒。设备 ID 按实际 SDK 回调填写。 [PICO 与 XR Service](../remote_control/README.md#pico-与-xr-service)
@@ -115,7 +115,7 @@ python3 scripts/record_trial.py verify "$SESSION"
 
 ```bash
 ros2 launch data_collection data_collection.launch.py \
-  data_root:=/home/agi/aimdk-fsc/data/teleop \
+  data_root:=teleop \
   profile:=teleop
 ```
 
@@ -276,7 +276,7 @@ bash scripts/build_overlay.sh remote_control aimdk_functions data_collection
 
 | 参数 | 默认值／用途 |
 | --- | --- |
-| `data_root` | 必填，持久化根目录绝对路径 |
+| `data_root` | 持久化根目录，默认 `/home/agi/aimdk-fsc/data`。可填绝对路径或该默认目录下的相对路径，启动时显示解析后的绝对路径。 |
 | `profile`／`streams` | `upper_body`／空；非空 streams 覆盖预设 |
 | `mapping_file` | 安装后的 `config/x2_sources.json` 来源目录 |
 | `profiles_file` | 安装后的 `config/collection_profiles.json` |

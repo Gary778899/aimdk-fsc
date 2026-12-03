@@ -5,11 +5,14 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription, LogInfo, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+
+
+DATA_ROOT = Path('/home/agi/aimdk-fsc/data')
 
 
 def launch_value(context, name):
@@ -43,7 +46,8 @@ def create_components(context):
     driver_mode = launch_value(context, 'start_wrist_cameras').lower()
     if driver_mode not in ('true', 'false'):
         raise ValueError('start_wrist_cameras 必须为 true 或 false')
-    components = []
+    data_root = (DATA_ROOT / launch_value(context, 'data_root')).resolve()
+    components = [LogInfo(msg=f'采集根目录：{data_root}')]
     acquisition = dict(profile=profile if not explicit else None, start_wrist_cameras=driver_mode == 'true')
     sides = [side for side in ('left', 'right')
              if any(item.startswith(f'wrist_{side}_') for item in selected)]
@@ -73,7 +77,7 @@ def create_components(context):
         package='data_collection', executable='data_collection_node',
         name='data_collection_node', output='screen', parameters=[{
             'mapping_file': ParameterValue(str(mapping_path), value_type=str), 'selected_streams': selected,
-            'data_root': ParameterValue(launch_value(context, 'data_root'), value_type=str),
+            'data_root': ParameterValue(str(data_root), value_type=str),
             'mcap_storage_config': ParameterValue(launch_value(context, 'mcap_storage_config'), value_type=str),
             'acquisition_metadata_json': ParameterValue(json.dumps(acquisition), value_type=str),
             'queue_capacity': int(launch_value(context, 'queue_capacity')),
@@ -90,7 +94,8 @@ def generate_launch_description():
     """声明来源预设、驱动复用和存储参数，返回统一启动描述。"""
     config = Path(get_package_share_directory('data_collection')) / 'config'
     arguments = [
-        DeclareLaunchArgument('data_root', description='持久化数据根目录的绝对路径。'),
+        DeclareLaunchArgument('data_root', default_value=str(DATA_ROOT),
+                              description=f'持久化数据根目录，可填绝对路径或 {DATA_ROOT} 下的相对路径。'),
         DeclareLaunchArgument('mapping_file', default_value=str(config / 'x2_sources.json')),
         DeclareLaunchArgument('profiles_file', default_value=str(config / 'collection_profiles.json')),
         DeclareLaunchArgument('profile', default_value='upper_body', description='采集来源预设。'),
