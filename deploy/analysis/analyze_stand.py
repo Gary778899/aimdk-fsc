@@ -268,7 +268,7 @@ class BagComparison:
 
     def __init__(self, bag, outputs, window_ns):
         """从 bag 解码原厂腿腰命令，outputs 指定对照轴，window_ns 指定最大源时间差。"""
-        mob_tools = Path(__file__).resolve().parents[1] / "x2_mob_net"
+        mob_tools = Path(__file__).resolve().parents[1] / "deploy_real" / "x2_mob_net"
         sys.path.insert(0, str(mob_tools))
         from compare_hal_effort import JointSamples, nearest_stamp, read_joint_streams
         from hal_replay import CONFIG

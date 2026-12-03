@@ -9,11 +9,10 @@
 | `infer_stand.py` | PC2 实机只读推理已验证，输出 14 轴策略目标 | 实机基线见阶段五。 [板端操作](../deploy/README.md#实机只读推理资产) |
 | `control_stand.py` | 已完成实机接管、零速站立、上半身手推扰动和阻尼交还 | 实测 HAL 发布频率低于设计节拍。 [实机工装控制](../deploy/README.md#实机工装控制) |
 | `analyze_stand.py`、`compare_hal_effort.py` | 已完成首个实机试次的逐轴限位、原厂命令对照和 `effort` 对账 | `effort` 的物理来源与传动侧待核实。 [分析命令](../deploy/README.md#实机只读推理及分析) |
-| `x2_hal_stand` | `stand` 是完整 31 轴控制器的隔离仿真入口，可运行双臂软件 PD 和 Pinocchio 重力前馈 | 含重力前馈的完整控制器需独立实测。 [仿真控制节点](../deploy/experiments/mc_stand/x2_hal_stand/x2_hal_stand/stand_node.py) |
-| `record.py`、`inspect_bag.py`、`hal_replay.py`、`stand_mob.py` | 可被动录制 HAL 和 IMU，按手臂反馈的源时间和关节名对齐。已用实机归档离线生成右臂七轴 MOB，并支持固定工具惯量配置 | PC2 自检、录制读回和带实物装配记录的正式基线待验收。 [录制与复算说明](../deploy/deploy_real/x2_mob_net/README.md) |
-| `selfcheck.py`、`observer.py`、`live_mob.py` | 随包 64 帧仿真样例可核对动力学、MOB 与两份仿真权重。PC2 七轴实时显示和施力响应已通过实机定性验证 | 同次在线 CSV 与 MCAP 回放的逐帧对账待验收。GRU 实机数据训练与在线补偿待开展。 [实时显示](../deploy/deploy_real/x2_mob_net/README.md#pc2-实时显示原始-mob) · [数值自检](../deploy/deploy_real/x2_mob_net/selfcheck.py) |
+| `record.py`、`inspect_bag.py`、`hal_replay.py`、`stand_mob.py` | 可被动录制 HAL 和 IMU，按手臂反馈的源时间和关节名对齐。已用实机归档离线生成右臂七轴 MOB，并支持固定工具惯量配置 | PC2 短录读回和带实物装配记录的正式基线待验收。 [录制与复算说明](../deploy/deploy_real/x2_mob_net/README.md) |
+| `observer.py`、`live_mob.py` | PC2 七轴实时显示和施力响应已通过实机定性验证 | 同次在线 CSV 与 MCAP 回放的逐帧对账待验收。GRU 实机数据训练与在线补偿待开展。 [实时显示](../deploy/deploy_real/x2_mob_net/README.md#pc2-实时显示原始-mob) |
 
-本地已核对阶段五源码、SDK 接口及 SHA-256 清单。历史挥手包已读回 233,206 条消息，试次记录的 SDK 为 `v0.0.0-g14fe2e8`，本地 underlay 为 `v1.1.0-gfaf4c94`。外力矩估计精度待验证。 [打包验证记录](../deploy/deploy_real/x2_mob_net/README.md#本次打包验证) · [历史试次](../data/wave_baseline/20261120_142431/session.json) · [本地 SDK 版本](../underlay/version)
+本地已核对阶段五源码、SDK 接口及 SHA-256 清单。历史挥手包 `20261120_142431` 已在 Kilted 读回，233,206 条消息全部解码且逐话题计数与 bag 元数据一致。25,077 个双臂锚点中有 25,076 行具备四组关节状态，默认参数下分为 18 段。该包缺少基座里程计和独立 F/T。试次记录的 SDK 为 `v0.0.0-g14fe2e8`，本地 underlay 为 `v1.1.0-gfaf4c94`。 [历史试次](../data/wave_baseline/20261120_142431/session.json) · [本地 SDK 版本](../underlay/version)
 
 ## 阶段五　实机站立控制（已完成验收）
 
@@ -47,15 +46,17 @@ PC2 Humble 开发容器实测为 `aarch64`（ARM64），`/usr/bin/python3` 为 C
 
 ### 实施顺序与验收
 
-1. **验证录制与读回。** 在 PC2 的 `deploy/deploy_real/x2_mob_net/` 校验 `SHA256SUMS.pc2` 并运行 `selfcheck.py`，核对 64 帧、两个连续段及各项最大绝对差。将 `record.py --output` 指向 `/home/agi/aimdk-fsc/data/mob_net/<北京时间试次编号>/`，保存 `raw/`、`session.json` 和质量报告。试次标注控制模式、有效时间窗口、接触工况、工具与负载、固件和 SDK 版本。确认 `status=finalized` 后用现有文件管理任务下载。选“仅数据”，文件夹填 `mob_net/<试次编号>`，试次选 `all`。用 `inspect_bag.py` 核对消息数和解码错误，用 `hal_replay.py` 查看组内间隔、样本年龄和连续段。`complete_state_rows` 统计四组关节状态，另外核对骨盆 IMU 和稳站窗口覆盖。 [板端自检与录制](../deploy/deploy_real/x2_mob_net/README.md#建议的实机测试顺序) · [下载逻辑](../scripts/download_collection.sh)
+1. **验证录制与读回。** 在 PC2 的 `deploy/deploy_real/x2_mob_net/` 校验 `SHA256SUMS`，先做被动短录和读回。将 `record.py --output` 指向 `/home/agi/aimdk-fsc/data/mob_net/<北京时间试次编号>/`，保存 `raw/`、`session.json` 和质量报告。试次标注控制模式、有效时间窗口、接触工况、工具与负载、固件和 SDK 版本。确认 `status=finalized` 后用现有文件管理任务下载。选“仅数据”，文件夹填 `mob_net/<试次编号>`，试次选 `all`。用 `inspect_bag.py` 核对消息数和解码错误，用 `hal_replay.py` 查看组内间隔、样本年龄和连续段。`complete_state_rows` 统计四组关节状态，另外核对骨盆 IMU 和稳站窗口覆盖。 [板端录制与读回](../deploy/deploy_real/x2_mob_net/README.md#实机录制与复算) · [下载逻辑](../scripts/download_collection.sh)
 2. **复算静止站立 MOB。** 以手臂反馈时间戳为锚点，按名称将四组反馈的 31 个关节填入模型顺序，按上述输入约定组成 `qpos[38]` 和 `qvel[37]`。用 `Dynamics.terms()` 计算右臂七轴动力学量，配对同帧七轴驱动力矩，以相邻有效帧的实测时间间隔更新 `MomentumObserver`。按关节和 IMU 共同覆盖确定连续段，段首重置并标记。保存逐帧时间戳、段号、驱动力矩、动力学量及 MOB 残差，同时保存模型和配置指纹。从归档 MCAP 可重复生成七轴结果，并逐轴报告静止无接触段的偏置、RMS 和有效时长。 [动力学实现](../deploy/deploy_real/x2_mob_net/dynamics.py#L36) · [观测器实现](../deploy/deploy_real/x2_mob_net/observer.py#L9)
-3. **扩展采集与训练样本。** 静止基线通过后，接入并验证骨盆线速度来源，再采集可重复的右臂无接触运动。基座状态可来自实机状态估计，或在足底持续贴地、无滑移的窗口利用腿部运动学和骨盆角速度估计，并用左右脚结果或外部测量交叉验证。另录独立加载与卸载试次，在同姿态下对照 HAL 反馈、命令和已知载荷，复核符号、幅值变化和重复性。有同步独立六轴 F/T 时，将参考力与力矩投影到七轴做定量验收。无接触连续段导出 32 维特征和同帧七轴 MOB 残差标签，保留特征顺序、有效样本和连续段索引，按完整试次或采集批次划分训练、验证和测试集。SDK 标称臂反馈为 500 Hz，随包仿真 GRU 的训练周期为 1 ms。实机训练与推理节拍以实测源时间间隔及缺步分布为依据。分别报告静止和运动无接触段的七轴偏置、RMS 与有效时长。 [模型与特征定义](../deploy/deploy_real/x2_mob_net/models/manifest.json) · [分工况实机评价](../deploy/deploy_real/x2_mob_net/README.md#5-用独立试次标定再评价实机误差)
+3. **扩展采集与训练样本。** 静止基线通过后，接入并验证骨盆线速度来源，再采集可重复的右臂无接触运动。基座状态可来自实机状态估计，或在足底持续贴地、无滑移的窗口利用腿部运动学和骨盆角速度估计，并用左右脚结果或外部测量交叉验证。另录独立加载与卸载试次，在同姿态下对照 HAL 反馈、命令和已知载荷，复核符号、幅值变化和重复性。有同步独立六轴 F/T 时，将参考力与力矩投影到七轴做定量验收。无接触连续段导出 32 维特征和同帧七轴 MOB 残差标签，保留有效样本和连续段索引，按完整试次或采集批次划分训练、验证和测试集。训练与推理节拍以实测源时间间隔及缺步分布为依据。分别报告静止和运动无接触段的七轴偏置、RMS 与有效时长。 [分工况实机评价](../deploy/deploy_real/x2_mob_net/README.md#5-用独立试次标定再评价实机误差)
+
+每帧特征依次为右臂七轴与腰 yaw、pitch、roll 的 10 项角度和 10 项角速度，骨盆到世界旋转矩阵按列展开的前两列，骨盆 IMU 的三轴角速度和三轴比力。对应单位为 rad、rad/s、无量纲、rad/s 和 m/s²。
 
 ### 2026-12-01 离线复算验收
 
 在 AMD64 工作站用 MuJoCo 3.3.7 复算 `20261201_143822`，9 路共 301,591 条消息全部解码，与 bag 元数据一致。依据控制日志和实测反馈，稳态窗口取接管插值完成后 3 秒至第一条阻尼臂命令前。四组关节反馈与骨盆 IMU 共同配对 33,863 帧，形成一个 67.657 秒的连续段。臂源时间间隔中位数为 2.000 ms，骨盆 IMU 最大配对年龄为 2.074 ms。相同输入复算两次，逐帧 CSV 字节一致。 [读回质量报告](../exports/mob_net/20261201_143822/quality.json) · [独立对账](../exports/mob_net/20261201_143822/verification.json)
 
-该次按随包裸腕惯量和 HAL `effort` 工作假设复算，右肩 pitch 残差偏置为 −1.127 N·m、RMS 为 1.128 N·m，逐轴结果见报告。正式基线以现场实物装配为准。PC2 自检、录制读回和正式试次见当前测试待办。 [七轴复算报告](../exports/mob_net/20261201_143822/summary.json) · [板端待办](to-do-list.md#mob-静止基线)
+该次按随包裸腕惯量和 HAL `effort` 工作假设复算，右肩 pitch 残差偏置为 −1.127 N·m、RMS 为 1.128 N·m，逐轴结果见报告。正式基线以现场实物装配为准。PC2 短录读回和正式试次见当前测试待办。 [七轴复算报告](../exports/mob_net/20261201_143822/summary.json) · [板端待办](to-do-list.md#mob-静止基线)
 
 ### 2026-12-01 PC2 在线原始 MOB 定性验证
 

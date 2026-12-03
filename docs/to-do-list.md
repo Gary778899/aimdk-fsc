@@ -7,7 +7,7 @@
 ### MOB 静止基线
 
 - [x] 在 PC2 运行 `live_mob.py`，确认裸腕工况下正常显示右臂七轴残差，施加外力时的响应基本符合现场预期。 [PC2 定性验证](dev_mob-net.md#2026-12-01-pc2-在线原始-mob-定性验证)
-- [ ] 推送 MOB 部署包，在 PC2 Humble 容器校验 `SHA256SUMS.pc2`，运行 `selfcheck.py` 确认 64 帧、两个连续段均通过。短录后检查正常收尾、四组关节反馈与骨盆 IMU 覆盖、解码错误和元数据计数。 [板端自检与短录](../deploy/deploy_real/x2_mob_net/README.md#建议的实机测试顺序)
+- [ ] 推送 MOB 部署包，在 PC2 Humble 容器校验 `SHA256SUMS`。短录后检查正常收尾、四组关节反馈与骨盆 IMU 覆盖、解码错误和元数据计数。 [板端同步与短录](../deploy/deploy_real/x2_mob_net/README.md#实机录制与复算)
 - [ ] 在阶段五 CPGTeleCon 工况录一条右臂无接触稳站试次，归档同次控制日志和实物装配。下载后按源时间标注稳态窗口，用对应工具模型复算七轴偏置、RMS 和有效时长。 [正式录制与离线复算](../deploy/deploy_real/x2_mob_net/README.md#3-同次录制-cpgtelecon-稳站与控制日志)
 - [ ] 为无接触稳态和同姿态已知载荷的加载、保持、卸载试次保存在线 CSV 和同次 MCAP。按臂反馈源时间核对在线与回放的配对、段首和七轴残差，对照载荷响应的符号、幅值变化和重复性，同时观测站立控制节拍。 [PC2 实时显示](../deploy/deploy_real/x2_mob_net/README.md#pc2-实时显示原始-mob) · [加载对照](../deploy/deploy_real/x2_mob_net/README.md#5-用独立试次标定再评价实机误差)
 - [ ] 验证骨盆线速度来源后，采集可重复的右臂无接触运动，导出 32 维特征、同帧七轴 MOB 残差标签和按整试次划分的数据清单。 [阶段六验收](dev_mob-net.md#实施顺序与验收)

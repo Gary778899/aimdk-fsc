@@ -1,6 +1,6 @@
-# X2 Ultra 右臂 MOB-Net 采集与离线自检包
+# X2 Ultra 右臂 MOB 采集与复算
 
-适用机型为 X2 Ultra（`lx2501_3_t2d5`）。PC2 被动录制 HAL 与 IMU。工作站使用同次控制日志选择稳站无接触窗口，再从 MCAP 复算右臂七轴 MOB。随包仿真样例用于核对数值后端和观测器。
+适用机型为 X2 Ultra（`lx2501_3_t2d5`）。PC2 被动录制 HAL 与 IMU，可实时显示右臂七轴 MOB 残差。本机使用同次控制日志选择稳站无接触窗口，再从 MCAP 复算。
 
 ## 目录与环境
 
@@ -10,25 +10,16 @@
 | `inspect_bag.py`、`hal_replay.py` | 读回 MCAP，核对单话题数据质量，以及各话题相对双臂反馈的时间关系。 |
 | `stand_mob.py` | 按实机源时间和 31 轴实测反馈复算稳站七轴 MOB。 |
 | `live_mob.py` | 在 PC2 只读显示右臂七轴原始 MOB 残差，可同时保存逐帧 CSV。 |
-| `dynamics.py`、`models/x2_dynamics.xml` | 仿真名义浮动基座模型，计算右臂对应的广义动量、动力学偏置及质量矩阵变化项。 |
-| `models/hal_joints.json` | 从交付模型提取的 HAL 分组与关节名，用于读回时按名称映射。 |
-| `observer.py` | 七轴 MOB 更新、32 维特征构造和带隐状态的 ONNX 推理。 |
-| `models/{preset_nll,mixed_mse}.{pt,onnx}` | 两份冻结的原始 PyTorch 检查点及对应的单步 ONNX。 |
-| `models/manifest.json` | 模型来源与指纹、归一化、网络尺寸、关节和特征顺序、训练周期与样例来源。 |
-| `selfcheck.py`、`examples/wave.npz` | 64 帧仿真右臂挥手回放，包含原始状态及原厂动力学和 PyTorch 参考输出。 |
-| `SHA256SUMS`、`SHA256SUMS.pc2` | 分别核对完整副本和 PC2 推送文件。 |
+| `dynamics.py`、`models/x2_dynamics.xml` | 浮动基座动力学，使用实测状态计算广义动量、动力学偏置及质量矩阵变化项。 |
+| `models/hal_joints.json` | HAL 分组与关节名，用于读回时按名称映射。`source` 记录原厂交付包内的来源路径。 |
+| `observer.py` | 七轴动量观测器。 |
+| `SHA256SUMS` | 核对 PC2 推送文件。 |
 
-工作区推送同步 `deploy/deploy_real/x2_mob_net/`，旧工作站路径 `deploy/experiments/x2_mob_net/` 指向同一份源码。复制完整目录时运行下面的校验命令。
+录制使用 PC2 已安装的 ROS 2 Humble、rosbag2、MCAP 存储插件和与目标固件匹配的 AimDK 消息。在线显示和离线复算使用 NumPy 与 MuJoCo Python 计算动力学。精简 MJCF 保留原厂模型的惯性、关节和转子惯量。
 
-```bash
-sha256sum -c SHA256SUMS
-```
+## 七轴 MOB 计算
 
-录制使用 PC2 已安装的 ROS 2 Humble、rosbag2、MCAP 存储插件和与目标固件匹配的 AimDK 消息。录包终端先加载 ROS 和板端 AimDK 的 setup 脚本，沿用本机 ROS 域和 DDS 配置。算法自检使用 Python、NumPy、MuJoCo Python 与 ONNX Runtime 的 CPU provider，可以在另一 Python 环境运行。参考引擎为 MuJoCo 3.3.7。精简 MJCF 保留原厂场景编译后的惯性、关节和转子惯量，其中骨盆惯性取自原厂编译模型；运行时无需网格和原厂可执行程序。随包 ONNX 使用 opset 17；自检直接加载 ONNX，PT 文件用于追溯和开发机复核。
-
-## MOB 和 MOB-Net 如何给出七轴力矩
-
-**动力学。** 每帧输入 38 维 `qpos`、37 维 `qvel`。浮动基座位置在世界系，姿态四元数为 `wxyz`，自由关节线速度在世界系、角速度在基座系。后面按模型顺序排列 31 个关节。以全身状态求质量矩阵 M、动量 p = Mv 和偏置 b（原厂 `qfrc_bias`，含重力和速度项）。沿当前广义速度向前、向后各积分 10 µs，计算质量矩阵的中心差分并乘当前速度，得到 d = Ṁv。计算后抽取右臂七行，保留基座与其他关节运动的耦合。模型顺序及右臂映射见 `models/manifest.json`。
+**动力学。** 每帧输入 38 维 `qpos`、37 维 `qvel`。浮动基座位置在世界系，姿态四元数为 `wxyz`，自由关节线速度在世界系、角速度在基座系。后面按模型顺序排列 31 个关节。以全身状态求质量矩阵 M、动量 p = Mv 和偏置 b（`qfrc_bias`，含重力和速度项）。沿当前广义速度向前、向后各积分 10 µs，计算质量矩阵的中心差分并乘当前速度，得到 d = Ṁv。计算后抽取右臂七行，保留基座与其他关节运动的耦合。 [模型](models/x2_dynamics.xml) · [关节映射](dynamics.py)
 
 **观测器。** 设 τ 为该时刻右臂实际驱动力矩。上一帧的已知动量变化率为 u = τ − b + d。相邻帧间隔为 Δt，通过下式更新七轴残差 r，单位为 N·m。试次起点或缺步后将 r 清零，并以当前帧初始化下一步所需的 p 和 u。
 
@@ -38,20 +29,11 @@ e = (p[k] - p[k-1]) / Δt - u[k-1]
 r[k] = r[k-1] + α × (e - r[k-1])
 ```
 
-**学习补偿。** 以无外力、无右臂接触的仿真试次训练 GRU，标签为七轴 MOB 残差。每帧 32 个特征按以下顺序拼接：右臂七轴和腰 yaw/pitch/roll 的角度 10 项（rad）、对应速度 10 项（rad/s）、骨盆 IMU 到世界旋转矩阵的前两列 6 项（逐列展开）、局部角速度 3 项（rad/s）、局部比力 3 项（m/s²）。角度及速度取实测状态。用训练集统计量归一化后输入单步 GRU，显式传递 200 维隐状态，同 MOB 一起重置。均值 μ 反归一化到 N·m，最终估计为 `r − μ`。
+## 实机录制与复算
 
-| 冻结权重 | 阶段二用途 | 在本包中的用途 |
-| --- | --- | --- |
-| `preset_nll` | 原厂预设动作，高斯负对数似然训练，曾在原厂仿真逐帧运行 | 复核均值及方差，方差单位为 (N·m)²，碰撞判据仍需标定。 |
-| `mixed_mse` | 随机右臂与稳站混合数据，按均值误差训练 | 比较均值补偿；该目标未训练方差精度。 |
+### 1. PC2 同步与环境
 
-两份权重均对应浮动基座、1 ms 采样和 100 s⁻¹ 观测器增益。阶段二混合均值模型在随机受载轴上将同带宽 RMSE 从 0.2878 降到 0.1127 N·m，而默认稳站零载七轴 RMS 从 0.0021 升至 0.0408 N·m。实机评价需分别保留运动和静止试次。
-
-## 建议的实机测试顺序
-
-### 1. PC2 自检
-
-通过项目文件管理的 **推送 → 工作区** 同步。在 PC2 的 ARM64 Humble 开发容器复用阶段五安装的 NumPy、ONNX Runtime 和 PyYAML。准备实际 DDS 配置，在后续运行录制或控制的每个终端执行这段环境设置。 [CPGTeleCon 依赖配置](../../README.md#实机只读推理资产)
+通过项目文件管理的 **推送 → 工作区** 同步。在 PC2 的 ARM64 Humble 开发容器使用已配置的 DDS，并在后续录制或控制的终端加载环境。 [CPGTeleCon 依赖配置](../../README.md#实机只读推理资产)
 
 ```bash
 ROOT=/home/agi/aimdk-fsc
@@ -60,22 +42,18 @@ source /home/agi/aimdk/install/setup.bash
 export PYTHONPATH="$ROOT/build/cpgtelecon-python${PYTHONPATH:+:$PYTHONPATH}"
 REAL="$ROOT/deploy/deploy_real"
 PKG="$REAL/x2_mob_net"
+(cd "$PKG" && sha256sum --strict -c SHA256SUMS)
 ```
 
-首次自检在工作区的独立 Python 环境中安装 MuJoCo。`pip download` 需要能访问软件包源。可将同架构、同 Python ABI 下载的 wheel 缓存复制到 `build/mob-net-wheelhouse/` 后执行离线安装行。 [MuJoCo ARM64 CPython 3.10 wheel](https://pypi.org/project/mujoco/3.3.7/#files)
+首次运行实时 MOB 时，在工作区的 `build/mob-net-venv/` 安装 MuJoCo。也可用同架构、同 Python ABI 的 wheel 缓存离线安装。 [MuJoCo ARM64 CPython 3.10 wheel](https://pypi.org/project/mujoco/3.3.7/#files)
 
 ```bash
-(cd "$PKG" && sha256sum --strict -c SHA256SUMS.pc2)
-
 /usr/bin/python3 -m venv --system-site-packages --without-pip "$ROOT/build/mob-net-venv"
 MOB_PYTHON="$ROOT/build/mob-net-venv/bin/python"
 WHEEL_DIR="$ROOT/build/mob-net-wheelhouse"
 /usr/bin/python3 -m pip download --only-binary=:all: --dest "$WHEEL_DIR" 'mujoco==3.3.7' 'numpy==1.26.4'
 "$MOB_PYTHON" -m pip install --no-index --find-links "$WHEEL_DIR" 'mujoco==3.3.7' 'numpy==1.26.4'
-"$MOB_PYTHON" "$PKG/selfcheck.py"
 ```
-
-自检应输出 64 帧、两个连续段，以及动力学、MOB、两份仿真权重和最终力矩的逐项最大绝对差。裸腕模型下的板端数值验收使用该入口。
 
 ### 2. PC2 被动短录
 
@@ -136,7 +114,7 @@ read -r -p "粘贴终端 A 打印的 TRIAL 路径：" TRIAL
 
 完成步骤 1 的依赖安装后，按步骤 3 启动录制和 CPGTeleCon。进入稳站后，在第三个终端加载同一 ROS、AimDK 和 DDS 环境并启动 `live_mob.py`。该入口只读取四组 HAL 关节反馈和骨盆 IMU。先观察右臂无接触时的偏置与波动。独立加载试次保持同一姿态和腕端装配，记录加载前、加载保持和卸载后的时段、作用点和方向。 [实机工装控制](../../README.md#实机工装控制)
 
-裸腕运行以下命令。安装固定附件时，用 `--tools /path/to/tools.json` 替换 `--bare-wrist`，参数格式见工作站复算一节。
+裸腕运行以下命令。安装固定附件时，用 `--tools /path/to/tools.json` 替换 `--bare-wrist`，参数格式见本机复算一节。
 
 ```bash
 ROOT=/home/agi/aimdk-fsc
@@ -148,9 +126,9 @@ export PYTHONPATH="$ROOT/build/cpgtelecon-python${PYTHONPATH:+:$PYTHONPATH}"
 
 保留同次在线结果时，在终端 A 创建试次目录后，给命令加 `--output "$TRIAL/mob-live.csv"`，`TRIAL` 使用终端 A 打印的绝对路径。CSV 与离线 `mob.csv` 共用列名，按 `arm_source_ns` 对照配对时刻、段首标记和七轴残差。两端以同一段首对齐观测器状态。在线等待其他流的源时间达到臂锚点，默认最多 15 ms，超过等待时间时按当前已到达的样本配对。终端默认 10 Hz 刷新，按肩 pitch、肩 roll、肩 yaw、肘、腕 yaw、腕 pitch、腕 roll 的顺序显示 N·m。配对缺失、段首初始化和停流时显示对应状态。按 `Ctrl+C` 结束显示。
 
-### 4. 工作站读回并复算
+### 4. 本机读回并复算
 
-在与原包类型兼容的 ROS 和 AimDK 环境运行默认解码入口。如果 MCAP 带有 ROS 消息定义，工作站可用 `--reader embedded` 通过 `mcap` 与 `rosbags` 解码。读取本包的 JSON/YAML 使用 PyYAML，复算需要 MuJoCo 和 NumPy。使用独立 Python 环境可安装与已核对版本一致的离线依赖。
+在与原包类型兼容的 ROS 和 AimDK 环境运行默认解码入口。如果 MCAP 带有 ROS 消息定义，本机可用 `--reader embedded` 通过 `mcap` 与 `rosbags` 解码。读取本包的 JSON/YAML 使用 PyYAML，复算需要 MuJoCo 和 NumPy。使用独立 Python 环境可安装与已核对版本一致的离线依赖。
 
 ```bash
 python3 -m pip install 'mcap==1.6.0' 'rosbags==0.11.11' 'mujoco==3.3.7' numpy PyYAML
@@ -193,9 +171,3 @@ python3 "$PKG/stand_mob.py" "$TRIAL" --reader embedded --out "$OUT/mob-stand" \
 1. **确认输入。** 在已知方向、作用点和载荷下做同姿态保持、加载和卸载。比较同一轴的反馈 effort、命令 effort、PD 增益与参考力矩变化，确认驱动反馈的单位、正负号及延迟。静止及腰部运动时分别核对两路 IMU 的物理安装位置、轴向、四元数顺序和比力；记录可用基座估计的参考点、坐标系和时间。记录实际工具及 F/T 的质量、质心、外参和零点。
 2. **建立实机 MOB 基线。** 完成上述标定后，将同步的全身状态和已核实的右臂驱动力矩接入观测器，并核对名义模型的工具惯量。用实测节拍和缺帧分布确定连续采样段。稳站、运动以及加载试次分别报告七轴偏置、RMSE 和响应延迟。
 3. **训练并验证实机 GRU。** 以实机无接触连续段的 MOB 残差为标签，按完整试次或独立采集批次划分训练、验证和测试集。仅训练集用于归一化，按验证集选模。保持训练与推理节拍一致，保存基座模型、观测器参数和采样周期。以独立六轴 F/T 做加载、保持和卸载对照：统一两端时钟、坐标系、力矩参考点和作用方向，以同一作用点的雅可比将 F/T 投影到七轴；同时报告原始与同 MOB 带宽的误差。最后用同一实机记录逐帧核对在线与离线输出。
-
-## 本次打包验证
-
-- **算法。** 在开发机将包独立复制后，以 CPU ONNX Runtime 1.24.4、MuJoCo Python 4.0.1 回放 64 个运动帧，与原厂 MuJoCo 3.3.7 和 PyTorch 的逐帧参考比较。MOB 残差最大绝对差为 1.64×10⁻¹¹ N·m，预设 NLL 与混合 MSE 的补偿力矩最大差分别为 4.17×10⁻⁷ 和 8.64×10⁻⁷ N·m。两个片段的段首均清空观测器和网络状态。
-- **读回。** 在开发机 ROS 2 Kilted 环境读回 `20261120_142431` 实机记录，233,206 条均解码成功，逐话题计数与 bag 元数据一致。默认配对参数下，25,077 个双臂锚点有 25,076 行具备四组关节状态，分为 18 段。历史记录缺少基座里程计和独立 F/T。
-- **录制。** 在隔离的本机 ROS 域录制并读回 84 条合成 IMU 消息。目标 PC2、Humble、板端消息 ABI 和真实传感器仍需按上述顺序验证。

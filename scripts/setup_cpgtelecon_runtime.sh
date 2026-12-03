@@ -19,7 +19,7 @@ if [[ $# -gt 1 ]]; then
 fi
 
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-deploy_root="$project_root/deploy/deploy_real"
+policy_dir="$project_root/deploy/deploy_real/cpgtelecon"
 container_python=/usr/bin/python3
 wheel_dir="$project_root/build/cpgtelecon-wheelhouse"
 package_dir="$project_root/build/cpgtelecon-python"
@@ -51,9 +51,9 @@ if [[ "$mode" == setup || "$mode" == install ]]; then
         --only-binary=:all: "${requirements[@]}"
 fi
 source "$project_root/scripts/aimdk_python_env.sh"
-(cd -- "$deploy_root" && sha256sum --strict -c SHA256SUMS)
+(cd -- "$policy_dir" && sha256sum --strict -c SHA256SUMS)
 
-"$container_python" - "$deploy_root/cpgtelecon" "$package_dir" <<'PY'
+"$container_python" - "$policy_dir" "$package_dir" <<'PY'
 from pathlib import Path
 import sys
 

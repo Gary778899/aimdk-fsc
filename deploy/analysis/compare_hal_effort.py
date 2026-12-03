@@ -9,7 +9,9 @@ import json
 import math
 from pathlib import Path
 from statistics import median
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy_real" / "x2_mob_net"))
 from inspect_bag import Timeline, locate, to_ns
 
 

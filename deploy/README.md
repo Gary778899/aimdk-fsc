@@ -1,14 +1,16 @@
-# X2 Ultra 站立与双臂力矩部署包
+# X2 Ultra 实机部署与数据分析
 
 适用基线为原厂 `lx2501_3_t2d5`。CPGTeleCon 每 10 ms 计算双腿 12 轴和腰 pitch/roll 的位置目标。PC2 入口支持只读推理和显式使能的工装 HAL 控制，腰 yaw 与配置接管的其他关节保持接管姿态。 [实机工装控制](#实机工装控制)
 
-隔离仿真节点另有每 2 ms 更新的双臂 Pinocchio 重力前馈和软件 PD 力矩控制。 [浮动基座站立与双臂力矩实验](experiments/mc_stand/x2-hal-stand-arm-torque.md)
-
-右臂 MOB-Net 的采集、MCAP 回放和算法自检通过工作区推送同步到 PC2。 [板端自检、录制与离线复算](deploy_real/x2_mob_net/README.md#建议的实机测试顺序)
+| 目录 | 用途 |
+| --- | --- |
+| `deploy_real/cpgtelecon/` | PC2 站立推理、工装控制、策略和配置。 |
+| `deploy_real/x2_mob_net/` | PC2 采集、短录读回和实时 MOB，本机复用同一套 MCAP 与 MOB 代码。 [录制、读回与复算](deploy_real/x2_mob_net/README.md#实机录制与复算) |
+| `analysis/` | 本机分析已下载的推理日志和 MCAP。 [实采分析命令](#实机只读推理及分析) |
 
 ## 实机只读推理资产
 
-工作区推送将 `deploy/deploy_real/` 映射到 PC2 的 `/home/agi/aimdk-fsc/deploy/deploy_real/`。阶段五目前打包了 `cpgtelecon/rl/` 中的原厂 YAML、`cpgtelecon/rl_models/` 中的原始 ONNX、按关节名保存的 `arm_reference.yaml` 和来源清单 `manifest.yaml`。YAML 与 ONNX 延续原厂资产的本地管理方式。其他工作区可按来源清单复制同版本文件，并用 `SHA256SUMS` 核对。
+工作区推送将 `deploy/deploy_real/` 映射到 PC2 的 `/home/agi/aimdk-fsc/deploy/deploy_real/`。`cpgtelecon/rl/` 和 `cpgtelecon/rl_models/` 分别存放原厂 YAML 和 ONNX，两者保持策略配置要求的相对路径。YAML 与 ONNX 在本地管理，可按 `cpgtelecon/manifest.yaml` 从原厂交付包补齐。每个部署目录各有一份 `SHA256SUMS`，在对应目录执行 `sha256sum --strict -c SHA256SUMS` 核对。
 
 ```bash
 cd /home/agi/aimdk-fsc
@@ -43,10 +45,11 @@ ros2 bag record --storage mcap -o "$TRIAL/raw" \
 ```
 
 ```bash
-# 工作站，从仓库根目录运行。TRIAL 是下载后的本地试次目录。
-python3 deploy/experiments/mc_stand/analyze_stand.py "$TRIAL/inference.jsonl" \
-  --urdf underlay/extra/X2_URDF-v1.3.0/x2_ultra.urdf --output "$TRIAL/stand_report.json"
-python3 deploy/experiments/x2_mob_net/compare_hal_effort.py "$TRIAL/raw" \
+# 本机，从仓库根目录运行。TRIAL 是下载后的本地试次目录。
+python3 deploy/analysis/analyze_stand.py "$TRIAL/inference.jsonl" \
+  --urdf overlay/src/functions/aimdk_functions/upper_body_kinematics/assets/x2_ultra_v1_3_0.urdf \
+  --output "$TRIAL/stand_report.json"
+python3 deploy/analysis/compare_hal_effort.py "$TRIAL/raw" \
   --output "$TRIAL/effort_report.json"
 ```
 
@@ -104,111 +107,3 @@ kill -STOP "$POLICY_PID" && sleep 0.371 && kill -CONT "$POLICY_PID"
 ```
 
 上述暂停时间用于注入空档。实际保持时长由两次新目标的接受时刻决定，含反馈对齐、推理恢复与发布调度。
-
-## 完整控制器目录结构
-
-```text
-deploy/
-├── README.md
-├── SHA256SUMS
-├── deploy_real/cpgtelecon/cpgtelecon.py  # 共用策略实现
-├── experiments/mc_stand/
-│   ├── x2_hal_stand/              # ament_python 包，入口实现在 stand_node.py
-│   ├── cpgtelecon.py              # 兼容完整控制器的原导入路径
-│   ├── arm_torque.py              # 双臂保持力矩和 Pinocchio 重力补偿
-│   └── random_arm_motion.py       # 当前节点导入的仿真随机动作模块
-├── mc/bin/mc_param/src/
-│   ├── robot/lx2501_3_t2d5/
-│   │   ├── classic/
-│   │   │   ├── animation_player.yaml
-│   │   │   ├── idle.yaml
-│   │   │   └── only_head.yaml
-│   │   ├── rl/cpgtelecon_config.yaml
-│   │   └── rl_models/cpgtelecon_v3_fix.onnx
-│   └── urdf/x2_31dof_hand.urdf
-└── sim_mujoco/configuration/robot/lx2501_3_t2d5/model_info/
-    ├── default.yaml
-    └── x2.xml
-```
-
-完整控制器以保持上述布局的目录作为 `--workspace`。三个 `classic` 文件分别提供双臂保持、准备姿态和头部保持参数。ONNX 是单文件，输入为 `1×850`，输出为 `1×14`。`default.yaml` 和 `x2.xml` 给当前节点提供 HAL 分组、位置范围和仿真电机限幅。`x2_31dof_hand.urdf` 用于建立浮动基座重力模型。后续验证完整控制器时，将所需文件按该相对布局准备到 `deploy_real/` 下的独立目录。
-
-原厂模型和配置沿用工作区的本地管理方式，通过文件复制传输。复制后在包根目录执行 `sha256sum -c SHA256SUMS`，校验清单覆盖全部控制源码和资产。
-
-## 建议部署顺序
-
-### 1. 在 PC2 准备运行环境并构建
-
-在 X2 Ultra 开发计算单元 PC2 的开发环境中操作，使用和目标固件匹配的 AimDK 与 ROS 2 Humble。仓库交付版为 `aimdk v1.1.0-gfaf4c94`，上板时以目标固件提供的消息 ABI 为准。依赖包括 `colcon`、`rclpy`、`aimdk_msgs`、`sensor_msgs`、PyYAML、NumPy、CPU ONNX Runtime 和 Pinocchio。 [AgiBot 机载计算单元](https://x2-aimdk.agibot.com/en/latest/about_agibot_X2/onboard_computer.html)
-
-仿真验证环境的版本为 NumPy `2.2.6`、`onnxruntime 1.22.1`、`pin 3.8.0`、`cmeel-urdfdom 4.0.1`、`cmeel-tinyxml2 10.0.0`。按板端架构和 Python ABI 选择兼容的安装包，将 Python 动力学依赖装入独立环境，并用 ROS 节点对应的 Python 验证导入。 [仓库依赖配置](../docker/Dockerfile#L51)
-
-在复制后的包根目录执行。将 SDK 路径替换为板端现有安装路径。
-
-```bash
-sha256sum -c SHA256SUMS
-source /opt/ros/humble/setup.bash
-source /path/to/aimdk/install/local_setup.bash
-colcon build --base-paths experiments/mc_stand/x2_hal_stand
-source install/local_setup.bash
-```
-
-### 2. 离线加载模型，再只读核对 HAL
-
-原厂 MC 保持控制权。先在同一终端执行以下离线冒烟检查。它用合成状态计算两拍命令，全程在进程内完成。
-
-```bash
-python3 - <<'PY'
-from argparse import Namespace
-from pathlib import Path
-
-import numpy as np
-from x2_hal_stand.stand_node import Snapshot, StandController
-
-args = Namespace(
-    workspace=Path.cwd(), gravity=True, prepare=0.5, torque=0.0,
-    start=3.0, duration=2.0, ramp=0.5, random_seed=None,
-)
-controller = StandController(args)
-names = [name for group in controller.names.values() for name in group]
-position = dict.fromkeys(names, 0.0)
-velocity = dict.fromkeys(names, 0.0)
-snapshot = Snapshot(position, velocity, [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0)
-controller.step(snapshot, 0.0)
-commands, diagnostics = controller.step(snapshot, args.prepare + 0.2)
-assert diagnostics[1] and len(commands) == 31
-assert np.isfinite(list(commands.values())).all()
-print("ONNX、Pinocchio 和 31 轴命令计算通过")
-PY
-```
-
-随后使用板端实际 ROS 域和 DDS 配置。用 `ros2 topic info --verbose` 查看腿、腰、头、双臂的 `/aima/hal/joint/<组>/{state,command}` 及 `/aima/hal/imu/torso/state`，录制一段原厂站立。核对端点、QoS、关节名称和顺序、头部有效轴、IMU 坐标、源时间戳及各组反馈延迟。历史真机记录的读回结果可作对照。 [关节接口](https://x2-aimdk.agibot.com/en/latest/Interface/control_mod/joint_control.html) · [IMU 接口](https://x2-aimdk.agibot.com/en/latest/Interface/hal/sensor.html) · [历史录制读回](experiments/x2_mob_net/README.md#本次打包验证)
-
-### 3. 核对真机入口和交接逻辑
-
-按目标机型核对关节限位、首拍目标和实际负载。先以只读方式测量调度间隔与尾延迟，再按实机工装流程确认接管和交还操作。 [实机工装控制](#实机工装控制)
-
-#### 隔离仿真的异常阻尼
-
-`x2_hal_stand stand` 启动前读取 `--damping-config` 和 `--policy-timeout-ms`。YAML 顶层键为 `damping_nm_s_per_rad`，其值为 HAL 四组共 31 轴的关节名与正阻尼系数映射，单位 N·m·s/rad。超时以本机单调时钟计算，从开始请求首个策略目标或最近一次采用有效目标计时，须大于策略周期。将本次 YAML 和超时值与 CSV、MCAP 一起归档。
-
-```bash
-# 加载仿真 ROS / AimDK 及已构建的 x2_hal_stand 环境后运行。
-ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=89 ros2 run x2_hal_stand stand \
-  --workspace "$SIM_WORKSPACE" --output "$TRIAL/commands.csv" \
-  --damping-config "$DAMPING_YAML" --policy-timeout-ms "$POLICY_TIMEOUT_MS"
-```
-
-ONNX 工作线程每次最多处理一项推理，HAL 发布线程轮询结果。接管后收到 `SIGINT`、`SIGTERM`，或遇到反馈、控制计算异常和策略输出超时，发布线程锁存阻尼。切换首拍覆盖仍由本节点独占发布的各组。后续按腿、腰、臂 500 Hz 和头部 100 Hz 继续发送。关节命令的位置、速度、刚度和前馈力矩均为零，阻尼使用各轴配置值。锁存后停止请求和采用策略目标。确认仿真已结束后，执行日志中的 `kill -USR1 <PID>` 结束阻尼发布。正常完成 `--seconds` 的试次按原流程退出。 [控制节点](experiments/mc_stand/x2_hal_stand/x2_hal_stand/stand_node.py)
-
-在仿真域录制腿、腰、头、臂各组的 `/aima/hal/joint/<组>/{command,state}`。人工中断试次在策略稳定运行后对启动日志中的 PID 执行 `kill -INT <PID>`。输出中断试次在独立仿真启动脚本中给 `StandController.infer` 的一次稳态调用加延时，延时超过配置超时并在调用返回时记日志。两次试验均用 CSV 的 `sequence`、`published_groups` 和 `damping_reason` 对照 MCAP 的 `header.sequence`。核对各组最后一帧运行命令、首帧阻尼的时延和字段、后续发布间隔，以及推理返回后的阻尼序列。关节速度从状态消息读回，双臂使用 `torque` 模式时需对照仿真侧的 `qfrc_actuator` 确认阻尼字段的实际效果。
-
-### 4. 在工装上验证力矩与控制权
-
-在工装和独立急停就绪后，按目标固件的官方流程由原厂 MC 交出控制权。固件支持 `Develop_MC` 时，通过 `GetSystemState` 确认当前模式为 `Develop_MC`、状态为 `IN_READY`，再确认各命令组的唯一控制源。先做单轴小幅双向试验，验证 `stiffness=damping=0` 时 `effort` 的方向、单位、限幅和底层补偿语义。对照请求力矩、关节响应与可用的驱动器反馈，再扩至双臂保持，并演练失联和控制权交还。 [AimDK 运控开发模式](https://x2-aimdk.agibot.com/en/latest/Interface/system_state/index.html)
-
-首次接管试验由工装承接机体重量，先按目标固件与工装实测确定各轴纯阻尼值及交还步骤。分别触发人工中断和单次推理超时，按隔离仿真的对账方法检查切换时延及恢复后是否保持阻尼，并对照关节速度与实物响应。发布进程崩溃或 HAL 链路中断由独立保护承担。SDK 的 HAL 接口在停发后没有自动失效保护。 [SDK 关节命令语义](../underlay/docs/cn/_build/html/zh-cn/dev/Interface/control_mod/joint_control.html#id5)
-
-### 5. 验收零速站立，再加入上肢扰动
-
-在防跌保护下验证 CPGTeleCon 零速站立和双臂保持，再逐步加入右肘扰动与实际末端负载。`--torque 0` 仅关闭右肘附加脉冲，双臂仍执行软件 PD 和已启用的重力补偿。每次记录骨盆倾角、腿腰跟踪、双臂请求和反馈力矩、饱和与周期。试验结束后按板端流程交还原厂 MC，确认恢复正常控制。
